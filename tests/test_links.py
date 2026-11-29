@@ -359,6 +359,36 @@ def test_dry_run_does_not_mutate_filesystem(tmp_path: Path) -> None:
     assert not home.exists()
 
 
+def test_dry_run_reports_only_links_that_would_change(tmp_path: Path) -> None:
+    repo = Path.cwd()
+    home = tmp_path / "home"
+    xdg = tmp_path / "xdg"
+    values = environment(home, xdg=xdg)
+    link_config(repo, environ=values, system="Linux", output=lambda _: None)
+    stale = xdg / "git"
+    stale.unlink()
+    stale.symlink_to(tmp_path)
+    unmanaged = home / ".tmux.conf"
+    unmanaged.unlink()
+    unmanaged.write_text("local\n")
+    output: list[str] = []
+
+    link_config(repo, environ=values, system="Linux", dry_run=True, output=output.append)
+
+    fish = xdg / "fish"
+    assert f"[DRY] Already linked: {fish} -> {(repo / 'config' / 'fish').resolve()}" in output
+    assert not any(line.startswith(f"[DRY] Would link: {fish} ") for line in output)
+    stale_line = output.index(
+        f"[DRY] Would link: {stale} -> {(repo / 'config' / 'git').resolve()}"
+    )
+    assert output[stale_line + 1] == "      (would replace existing symlink)"
+    unmanaged_line = output.index(
+        f"[DRY] Would link: {unmanaged} -> {(repo / 'config' / 'tmux' / 'tmux.conf').resolve()}"
+    )
+    assert output[unmanaged_line + 1] == f"      (would backup existing {unmanaged})"
+    assert sum("would replace" in line for line in output) == 1
+
+
 def test_link_cli_forwards_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[Path, bool]] = []
     monkeypatch.setattr(

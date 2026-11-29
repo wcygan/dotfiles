@@ -232,10 +232,6 @@ def _prepare_codex_template(repo_root: Path, codex_home: Path) -> _PreparedFile 
     )
 
 
-def _dry_destination_kind(path: Path) -> str:
-    return classify(path).kind.value
-
-
 def _show_dry_run(
     inventory: tuple[Link, ...],
     repo_root: Path,
@@ -249,11 +245,15 @@ def _show_dry_run(
         rendered = ", ".join(str(path) for path in missing)
         raise LinkError(f"managed source is missing ({rendered}); no destinations were changed")
     for link in inventory:
-        kind = _dry_destination_kind(link.destination)
+        # Mirror the apply path, which leaves correct links untouched.
+        state = classify(link.destination, link.source).state
+        if state is DestinationState.CORRECT:
+            output(f"[DRY] Already linked: {link.destination} -> {link.source}")
+            continue
         output(f"[DRY] Would link: {link.destination} -> {link.source}")
-        if kind == "symlink":
+        if state in (DestinationState.STALE, DestinationState.BROKEN):
             output("      (would replace existing symlink)")
-        elif kind != "absent":
+        elif state is not DestinationState.ABSENT:
             output(f"      (would backup existing {link.destination})")
     npmrc = home / ".npmrc"
     output(f"[DRY] Would ensure npm global prefix in {npmrc}: ${{HOME}}/.local")

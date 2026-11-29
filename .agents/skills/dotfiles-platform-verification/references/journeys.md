@@ -35,18 +35,26 @@ Success:
 
 - exit 0
 - `macOS isolated acceptance passed`
-- 501 tests pass before the install
-- strict verify prints 21 `[PASS]` lines and no `[FAIL]`
+- the pytest summary before the install reports no failures (586 passed,
+  1 skipped on 2026-11-29)
+- the second install reports `Nix profile element is current` and does not
+  upgrade the profile
+- strict verify prints no `[FAIL]` (23 `[PASS]` lines on 2026-11-29: profile
+  origin, profile tools, Python, rust-analyzer, and one per managed link; the
+  isolated HOME has no nightly scheduler line)
+- `git diff --exit-code` on the lockfiles succeeds
 
-Cleanup check:
+Cleanup check. The temp tree is created by `tempfile.mkdtemp`, so it lives under
+`$TMPDIR` (`/var/folders/...` on macOS), not `/tmp`:
 
 ```sh
-ls -d /tmp/dotfiles-macos-e2e-* 2>/dev/null || echo "no host temp trees"
+find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'dotfiles-macos-e2e-*' | grep . || echo "no host temp trees"
 ```
 
 `--keep` prints the retained path; remove it manually when done.
 
-Measured here: 54.6s fully isolated, 37.4s with `--reuse-rustup`.
+Measured here: 54.0s fully isolated on 2026-11-29; 37.4s with `--reuse-rustup`
+(earlier measurement).
 
 ## 2. macOS Tart VM
 
@@ -71,14 +79,15 @@ Success:
 
 - exit 0
 - `macOS Tart acceptance passed`
-- strict verify prints 21 `[PASS]` lines and no `[FAIL]`
+- strict verify prints no `[FAIL]` (PASS count not remeasured since the
+  verify checks changed; compare against the isolated host count)
 - the script reports `cleanup failed` if the VM still exists
 
-Cleanup checks:
+Cleanup checks. The VM log is `$TMPDIR/dotfiles-e2e-<timestamp>-tart.log`:
 
 ```sh
 tart list | grep dotfiles-e2e || echo "no Tart e2e VMs"
-ls /tmp/dotfiles-e2e-*.log 2>/dev/null || echo "no Tart e2e logs"
+find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'dotfiles-e2e-*-tart.log' | grep . || echo "no Tart e2e logs"
 ```
 
 The base image (`tahoe-base`) is retained. The in-guest Nix store and toolchain
@@ -140,6 +149,37 @@ image so you can debug inside it. Docker reuses unchanged stages; a cold build
 cache or a changed `flake.nix`, `flake.lock`, or `rust-toolchain.toml` is much
 slower (see `tests/DOCKER-TEST-GUIDE.md`).
 
+## 5. Installed host audit
+
+For a machine where Nix is installed and `./bootstrap.sh install` already ran.
+Every command is read-only and needs no approval. It checks the real HOME, so it
+covers what the isolated runs cannot: the nightly scheduler, the host's own
+links, and the local Codex config.
+
+```sh
+./bootstrap.sh doctor
+./bootstrap.sh verify
+./bootstrap.sh recover
+./bootstrap.sh link --dry-run
+```
+
+Capture each exit code separately; in zsh, `PIPESTATUS` does not exist, so do not
+pipe these through `tail` when you need the status.
+
+Success:
+
+- `doctor` exits 0 with only `[PASS]` (a `[WARN]` is advisory; report it)
+- `verify` exits 0 with no `[FAIL]` (24 `[PASS]` lines on 2026-11-29: the
+  isolated 23 plus the nightly scheduler)
+- `recover` prints `No interrupted dotfiles operation needs recovery.`
+- `link --dry-run` prints `[DRY] Already linked:` for every managed link and no
+  `Would link` or `would replace`; a `Would link` line names drift that the
+  next install would change
+- `git status --short` is unchanged by the audit
+
+A real `./bootstrap.sh` on this machine is a deployment, not this journey. Run
+it only with approval, then rerun the audit.
+
 ## Evidence Checklist
 
 | Check | Expected |
@@ -151,6 +191,8 @@ slower (see `tests/DOCKER-TEST-GUIDE.md`).
 | Docker exit code | 0 |
 | `nixdotfiles` containers | absent |
 | Docker images | absent by default; present only with `--keep` |
+| host audit exit codes | 0 for doctor, verify, recover, and the link preview |
+| host link preview | every link `Already linked` |
 | `git status --short` | only unrelated user work |
 | lockfiles | unchanged |
 

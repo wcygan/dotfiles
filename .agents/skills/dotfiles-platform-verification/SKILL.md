@@ -31,6 +31,7 @@ A missing prerequisite is a coverage gap, never a pass.
 | macOS Tart VM | Apple Silicon, Tart 2.x, a local base such as `tahoe-base` (or `--base ghcr.io/cirruslabs/macos-tahoe-base:latest`), roughly 50 GB free for the base |
 | Ubuntu container | Docker or OrbStack, a host architecture with a matching image, network access for Nix |
 | Fedora container | Same as Ubuntu |
+| Installed host audit | Nix and a completed `./bootstrap.sh install` on this machine |
 
 If Docker, Tart, the base image, or Nix is missing, report the gap. Do not
 substitute a weaker check and call it a pass.
@@ -39,10 +40,11 @@ substitute a weaker check and call it a pass.
 
 | Journey | Entry point | Observable success | Owned cleanup |
 |---|---|---|---|
-| macOS isolated host | `make test-macos` | exit 0, `macOS isolated acceptance passed`, 501 tests | temp tree removed |
-| macOS Tart VM | `make test-macos-vm` | exit 0, `macOS Tart acceptance passed`, 21 verify PASS | VM deleted and verified gone |
+| macOS isolated host | `make test-macos` | exit 0, `macOS isolated acceptance passed`, pytest reports no failures, strict verify has no `[FAIL]` | temp tree under `$TMPDIR` removed |
+| macOS Tart VM | `make test-macos-vm` | exit 0, `macOS Tart acceptance passed`, strict verify has no `[FAIL]` | VM deleted and verified gone |
 | Ubuntu container | `python3 tests/docker_matrix.py --case ubuntu` | exit 0: the build passes, including its install, `doctor`, `verify`, and smoke `RUN` steps | no container or image; `--keep` loads the tagged image |
 | Fedora container | `python3 tests/docker_matrix.py --case fedora` | same as Ubuntu | same as Ubuntu |
+| Installed host audit | `./bootstrap.sh doctor`, `verify`, `recover`, `link --dry-run` | all exit 0, no `[FAIL]`, no pending recovery, the preview lists every link as `Already linked` | none; read-only |
 
 The scripts are the authoritative helpers. Do not reimplement their steps by
 hand. Details and evidence commands are in
@@ -51,13 +53,14 @@ hand. Details and evidence commands are in
 ## Rules
 
 - Never run a host-mutating `./bootstrap.sh install` as a platform test. That is
-  a deployment, not this skill's isolated verification.
+  a deployment, not this skill's isolated verification. The installed host
+  audit is read-only and is the only journey that touches the real HOME.
 - `--keep` is the only reason to leave a temp tree, VM, or image. Use it for
   debugging, not for a passing run.
 - Shared caches and bases are retained: the Nix store, Docker base layers and
   build cache, and Tart base images. `--prune-cache` is opt-in and global.
-- Capture exit codes, PASS/FAIL counts, and the cleanup checks. Keep logs under
-  `/tmp`; they are small and are the evidence.
+- Capture exit codes, PASS/FAIL counts, and the cleanup checks. Keep logs outside
+  the run-owned temp tree; they are small and are the evidence.
 - A failed run still cleans its owned instance. If cleanup fails, report the
   exact leftover and do not claim a pass.
 

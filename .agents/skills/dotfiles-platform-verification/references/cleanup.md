@@ -7,9 +7,9 @@ images are retained deliberately; they are not run-owned.
 
 | Artifact | Owner | Removed by a passing run | Retained |
 |---|---|---|---|
-| `/tmp/dotfiles-macos-e2e-*` temp tree | macOS host journey | yes, in `finally` | only with `--keep` |
+| `$TMPDIR/dotfiles-macos-e2e-*` temp tree | macOS host journey | yes, in `finally` | only with `--keep` |
 | Tart VM `dotfiles-e2e-*` | Tart journey | yes, `tart stop` + `tart delete`, then verified with `tart list` | only with `--keep` |
-| Tart VM log `/tmp/dotfiles-e2e-*.log` | Tart journey | yes, on success | kept on failure or `--keep` |
+| Tart VM log `$TMPDIR/dotfiles-e2e-*-tart.log` | Tart journey | yes, on success | kept on failure or `--keep` |
 | Docker container | none; checks are build steps | n/a | never |
 | Docker image `nixdotfiles:test-<distro>` | Docker matrix | never created | only with `--keep`, which loads it |
 | Docker build cache | shared | no | yes; `--prune-cache` is opt-in and global |
@@ -17,19 +17,24 @@ images are retained deliberately; they are not run-owned.
 | Tart base `tahoe-base` | shared | no | yes |
 | Tart OCI cache | shared | no | yes; `tart prune --entries caches` is a separate manual action |
 | Nix store | shared | no | yes |
-| Logs in `/tmp` | caller | no | yes, small evidence |
+| Logs the caller captured | caller | no | yes, small evidence |
 
 ## Verify Cleanup
 
 Run these after every journey:
 
 ```sh
-ls -d /tmp/dotfiles-macos-e2e-* 2>/dev/null || echo "no host temp trees"
+find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'dotfiles-macos-e2e-*' | grep . || echo "no host temp trees"
 tart list | grep dotfiles-e2e || echo "no Tart e2e VMs"
-ls /tmp/dotfiles-e2e-*.log 2>/dev/null || echo "no Tart e2e logs"
+find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'dotfiles-e2e-*-tart.log' | grep . || echo "no Tart e2e logs"
 docker ps -a --format '{{.Image}}' | grep nixdotfiles || echo "no containers"
 docker images --format '{{.Repository}}:{{.Tag}}' | grep nixdotfiles || echo "no test images"
 ```
+
+Both scripts create their files with Python's `tempfile`, which uses `$TMPDIR`
+(`/var/folders/...` on macOS). A `/tmp` glob finds nothing there and passes
+whether or not cleanup worked. `find` also avoids zsh's error on an unmatched
+glob.
 
 Interpretation:
 

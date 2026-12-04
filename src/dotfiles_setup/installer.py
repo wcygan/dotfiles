@@ -131,6 +131,26 @@ def _checkpoint_failure(
     return tuple(errors)
 
 
+def _checkpoint_interrupt(journal: OperationJournal, output: Output) -> None:
+    """Record an interrupted install so the next one is blocked only by real work.
+
+    The journal upgrades ``failed`` to ``recovery-needed`` while any entry still
+    needs recovery, such as links interrupted mid-batch.
+    """
+
+    try:
+        if journal.state not in _TERMINAL_FAILURE_STATES:
+            journal.transition("failed")
+        state = journal.state
+    except Exception as error:  # noqa: BLE001 - the interrupt stays the primary outcome
+        output(f"Install interrupted; journal checkpoint failed: {error}")
+        return
+    if state == "recovery-needed":
+        output("Install interrupted; run ./bootstrap.sh recover before installing again.")
+    else:
+        output("Install interrupted; nothing needs recovery. Rerun ./bootstrap.sh to finish.")
+
+
 def _failure_message(
     prefix: str,
     error: Exception,
@@ -276,7 +296,11 @@ def _install_results(
     for name, operation in operations:
         if failed is None:
             result = _run_operation(name, operation)
-            if not result.succeeded:
+            if result.succeeded:
+                # A finished step stands on its own: a later failure is retried
+                # by rerunning install, not undone by recovery.
+                journal.settle_applied_entries()
+            else:
                 failed = name
         else:
             reason = "required setup failed"
@@ -325,23 +349,19 @@ def run_install(
                 )
                 output(_timing_summary(results, startup, time.monotonic() - started))
                 if journal.state not in _TERMINAL_FAILURE_STATES:
-                    mutation_failed = any(
-                        not result.succeeded
-                        and not result.skipped
-                        and result.name != "verify"
-                        for result in results
+                    # A failed journal is upgraded to recovery-needed while any
+                    # entry still needs recovery, so a retryable failure blocks
+                    # the next install only when there is something to undo.
+                    step_failed = any(
+                        not result.succeeded and not result.skipped for result in results
                     )
-                    verify_failed = any(
-                        result.name == "verify" and not result.succeeded for result in results
-                    )
-                    if mutation_failed:
-                        journal.transition("recovery-needed")
-                    elif verify_failed:
-                        journal.transition("failed")
-                    else:
-                        journal.transition("completed")
+                    journal.transition("failed" if step_failed else "completed")
                 if journal.state in _TERMINAL_FAILURE_STATES:
                     exit_code = 1 if exit_code == 0 else exit_code
+            except KeyboardInterrupt:
+                if journal is not None:
+                    _checkpoint_interrupt(journal, output)
+                raise
             except Exception as error:  # noqa: BLE001 - checkpoint before lock release
                 primary_error = error
                 if journal is not None:

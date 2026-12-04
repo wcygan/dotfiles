@@ -77,6 +77,8 @@ flowchart TD
     I -.-> R["recover: journal replay<br/>or reverse rollback"]
     E -.-> R
     K --> L["PASS: install complete"]
+    J -- "fails or Ctrl-C" --> N["failed: finished steps kept;<br/>rerun ./bootstrap.sh"]
+    K -- "fails" --> N
 ```
 
 ## What You Get

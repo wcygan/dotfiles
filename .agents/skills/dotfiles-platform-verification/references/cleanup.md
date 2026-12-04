@@ -8,6 +8,7 @@ images are retained deliberately; they are not run-owned.
 | Artifact | Owner | Removed by a passing run | Retained |
 |---|---|---|---|
 | `$TMPDIR/dotfiles-macos-e2e-*` temp tree | macOS host journey | yes, in `finally` | only with `--keep` |
+| `$TMPDIR/dotfiles-recovery-journey-*` temp tree | recovery journey | yes, in `finally` | only with `--keep` |
 | Tart VM `dotfiles-e2e-*` | Tart journey | yes, `tart stop` + `tart delete`, then verified with `tart list` | only with `--keep` |
 | Tart VM log `$TMPDIR/dotfiles-e2e-*-tart.log` | Tart journey | yes, on success | kept on failure or `--keep` |
 | Docker container | none; checks are build steps | n/a | never |
@@ -25,6 +26,7 @@ Run these after every journey:
 
 ```sh
 find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'dotfiles-macos-e2e-*' | grep . || echo "no host temp trees"
+find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'dotfiles-recovery-journey-*' | grep . || echo "no journey temp trees"
 tart list | grep dotfiles-e2e || echo "no Tart e2e VMs"
 find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'dotfiles-e2e-*-tart.log' | grep . || echo "no Tart e2e logs"
 docker ps -a --format '{{.Image}}' | grep nixdotfiles || echo "no containers"

@@ -11,6 +11,29 @@ Silicon macOS, arm64 Linux, and x86-64 Linux. Intel Mac users can use a
 checkout from before this migration with its pinned 26.05 input. The
 repository policy test checks the supported systems and macOS workflow.
 
+## 2026-11-29 — A finished install step is kept when a later step fails
+
+This narrows the 2026-11-22 entry below. Every install step that succeeds now
+moves its applied journal entries to `settled_entries`, so recovery no longer
+reverses them. Before, a fresh-machine install whose rustup step failed (for
+example, a network error) ended `recovery-needed`; the next install was refused,
+and `./bootstrap.sh recover --apply --yes` removed every link that had applied
+correctly. Now that install ends `failed`, keeps the links, and rerunning
+`./bootstrap.sh` retries. Ctrl-C during install also records `failed` when
+nothing is left to undo, instead of leaving `applying` and blocking the next
+install.
+
+Unchanged: within one step, an earlier applied batch is still recoverable when
+a later batch fails; links interrupted mid-batch still end `recovery-needed`;
+an unexpected workflow error, a killed process, and failures of direct commands
+such as `agent-skills` still require recovery. To remove a failed install's
+links, use `./bootstrap.sh uninstall`; it keeps the backups install made but does
+not move them back. Journals written before this change have
+no `settled_entries` and recover as before. Tests:
+`tests/test_installer.py::test_later_step_failure_keeps_applied_links_and_allows_retry`,
+`test_interrupt_with_nothing_changed_allows_retry`, and
+`test_interrupt_during_links_still_requires_recovery`.
+
 ## 2026-11-22 — A clean failure after an applied batch ends recovery-needed
 
 An install whose late step fails before staging anything used to end the

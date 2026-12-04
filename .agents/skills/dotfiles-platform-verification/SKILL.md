@@ -1,6 +1,6 @@
 ---
 name: dotfiles-platform-verification
-description: "Run and verify this dotfiles repository's real install path on macOS and Linux, including isolated-host macOS acceptance, an ephemeral Tart macOS VM, and Ubuntu/Fedora Docker containers. Use when asked to test platforms end to end, reproduce a platform failure, check install idempotency, or confirm that verification runs clean up their temp trees, VMs, containers, and images."
+description: "Run and verify this dotfiles repository's real install path on macOS and Linux, including isolated-host macOS acceptance, an ephemeral Tart macOS VM, and Ubuntu/Fedora Docker containers. Use when asked to test platforms end to end, reproduce a platform failure, check install idempotency, exercise interrupted-install recovery, or confirm that verification runs clean up their temp trees, VMs, containers, and images."
 ---
 
 # Dotfiles Platform Verification
@@ -32,6 +32,7 @@ A missing prerequisite is a coverage gap, never a pass.
 | Ubuntu container | Docker or OrbStack, a host architecture with a matching image, network access for Nix |
 | Fedora container | Same as Ubuntu |
 | Installed host audit | Nix and a completed `./bootstrap.sh install` on this machine |
+| Interrupted install and recovery | Nix; any platform |
 
 If Docker, Tart, the base image, or Nix is missing, report the gap. Do not
 substitute a weaker check and call it a pass.
@@ -45,6 +46,7 @@ substitute a weaker check and call it a pass.
 | Ubuntu container | `python3 tests/docker_matrix.py --case ubuntu` | exit 0: the build passes, including its install, `doctor`, `verify`, and smoke `RUN` steps | no container or image; `--keep` loads the tagged image |
 | Fedora container | `python3 tests/docker_matrix.py --case fedora` | same as Ubuntu | same as Ubuntu |
 | Installed host audit | `./bootstrap.sh doctor`, `verify`, `recover`, `link --dry-run` | all exit 0, no `[FAIL]`, no pending recovery, the preview lists every link as `Already linked` | none; read-only |
+| Interrupted install and recovery | `./bootstrap.sh --run env PYTHONPATH=src uv run --locked python tests/recovery_journey.py` | exit 0, `recovery journey passed`, no `[FAIL]` | temp tree under `$TMPDIR` removed |
 
 The scripts are the authoritative helpers. Do not reimplement their steps by
 hand. Details and evidence commands are in
@@ -75,6 +77,9 @@ State these explicitly in a handoff:
   evidence.
 - `make test-macos` isolates HOME/XDG/CODEX/RUSTUP/CARGO but not launchd. It does
   not configure the nightly scheduler.
+- The recovery journey stubs the Nix profile, rustup, and verify steps and
+  raises the interrupt in-process. A killed process (not Ctrl-C) still leaves
+  an install pending with nothing to undo; that case is documented, not fixed.
 - The Tart VM is ephemeral macOS; it does not prove host integration such as
   launchd or App Store state.
 

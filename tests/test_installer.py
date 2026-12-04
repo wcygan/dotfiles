@@ -595,7 +595,10 @@ def test_profile_failure_records_skipped_remembered_schedule(
 
     assert run_install(tmp_path, environ=values, output=output.append) == 1
     assert "[SKIP] nightly-schedule: profile failed" in output
-    manifest = read_manifest(state_directory(values) / "recovery-needed.json")
+    # Nothing was changed, so the failure is retryable rather than recovery-needed.
+    manifest = read_manifest(state_directory(values) / "current.json")
+    assert manifest["state"] == "failed"
+    assert not (state_directory(values) / "recovery-needed.json").exists()
     operations = manifest["operations"]
     assert any(
         operation["name"] == "nightly-schedule" and operation["status"] == "skipped"
@@ -663,3 +666,107 @@ def test_install_records_no_duration_for_a_skipped_step(
     skipped = [operation for operation in operations if operation["status"] == "skipped"]
     assert skipped
     assert all("duration_ms" not in operation for operation in skipped)
+
+
+def _real_link_install(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    profile: Any = None,
+    rustup: Any = None,
+) -> None:
+    """Stub everything but the real link step."""
+
+    monkeypatch.setattr(
+        installer_module, "ensure_profile", profile or (lambda _repo_root, **_kwargs: "ready")
+    )
+    monkeypatch.setattr(
+        installer_module, "setup_rustup", rustup or (lambda _repo_root, **_kwargs: "ready")
+    )
+    monkeypatch.setattr(installer_module, "run_verify", lambda _repo_root, **_kwargs: 0)
+
+
+def test_later_step_failure_keeps_applied_links_and_allows_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Replay RecoveryKeepsGoodLinks: rustup fails after links applied on a fresh HOME."""
+    home = tmp_path / "home"
+    values = _environment(home)
+
+    def rustup_fails(_repo_root: Path, **_kwargs: object) -> str:
+        raise RuntimeError("network unreachable")
+
+    _real_link_install(monkeypatch, rustup=rustup_fails)
+    output: list[str] = []
+
+    assert run_install(Path.cwd(), environ=values, output=output.append) == 1
+
+    assert "[PASS] links: complete" in output
+    assert "[FAIL] rustup: network unreachable" in output
+    fish = home / ".config" / "fish"
+    assert fish.is_symlink()
+    manifest = read_manifest(state_directory(values) / "current.json")
+    assert manifest["state"] == "failed"
+    assert manifest["entries"] == []
+    assert manifest["settled_entries"]
+    assert not (state_directory(values) / "recovery-needed.json").exists()
+    recovery: list[str] = []
+    assert run_recovery_workflow(environ=values, output=recovery.append) == 0
+    assert recovery == ["No interrupted dotfiles operation needs recovery."]
+
+    _real_link_install(monkeypatch)
+    assert run_install(Path.cwd(), environ=values, output=lambda _: None) == 0
+    assert fish.is_symlink()
+
+
+def test_interrupt_with_nothing_changed_allows_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Replay BlockedOnlyWithWork: Ctrl-C during the profile step."""
+    values = _environment(tmp_path / "home")
+
+    def interrupted(_repo_root: Path, **_kwargs: object) -> str:
+        raise KeyboardInterrupt
+
+    _real_link_install(monkeypatch, profile=interrupted)
+    output: list[str] = []
+
+    with pytest.raises(KeyboardInterrupt):
+        run_install(Path.cwd(), environ=values, output=output.append)
+
+    assert output[-1] == (
+        "Install interrupted; nothing needs recovery. Rerun ./bootstrap.sh to finish."
+    )
+    assert read_manifest(state_directory(values) / "current.json")["state"] == "failed"
+    _real_link_install(monkeypatch)
+    assert run_install(Path.cwd(), environ=values, output=lambda _: None) == 0
+
+
+def test_interrupt_during_links_still_requires_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    values = _environment(home)
+    _real_link_install(monkeypatch)
+    mark_applied = OperationJournal.mark_applied
+    calls = [0]
+
+    def interrupt_on_third(self: OperationJournal, index: int) -> None:
+        calls[0] += 1
+        if calls[0] == 3:
+            raise KeyboardInterrupt
+        mark_applied(self, index)
+
+    monkeypatch.setattr(OperationJournal, "mark_applied", interrupt_on_third)
+    output: list[str] = []
+
+    with pytest.raises(KeyboardInterrupt):
+        run_install(Path.cwd(), environ=values, output=output.append)
+
+    assert output[-1] == (
+        "Install interrupted; run ./bootstrap.sh recover before installing again."
+    )
+    assert read_manifest(state_directory(values) / "recovery-needed.json")["state"] == (
+        "recovery-needed"
+    )
+    monkeypatch.setattr(OperationJournal, "mark_applied", mark_applied)
+    assert run_install(Path.cwd(), environ=values, output=lambda _: None) == 1

@@ -194,9 +194,17 @@ authorization:
 ./bootstrap.sh recover --apply --yes
 ```
 
-A late install step that fails before staging anything leaves the journal
-`recovery-needed` when an earlier step is still applied. The next install is
-refused until `./bootstrap.sh recover` runs.
+Each install step that finishes settles its journal entries: they move to
+`settled_entries` and recovery no longer reverses them. A later failure, or
+Ctrl-C, therefore ends the journal `failed` when nothing is left to undo, and
+rerunning `./bootstrap.sh` retries. The journal ends `recovery-needed`, and the
+next install is refused until `./bootstrap.sh recover` runs, only while a step
+is interrupted with changes still applied, such as links killed mid-batch. A
+killed process (not Ctrl-C) or an unexpected workflow error still leaves the
+journal pending even with nothing to undo; an authorized recovery apply then
+only acknowledges it. To remove links from an install that stopped later, run
+`./bootstrap.sh uninstall --dry-run`, then `uninstall` with authority; it keeps
+the backups install made but does not move them back.
 
 Recovery is intentionally conservative. If a current destination or backup no
 longer matches the journal, stop for manual intervention. Nix profile changes

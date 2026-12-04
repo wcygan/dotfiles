@@ -16,6 +16,7 @@ from typing import Any
 from dotfiles_setup.errors import ManifestError
 from dotfiles_setup.lifecycle import (
     EntryEvent,
+    EntryPhase,
     EntryProgress,
     LifecycleError,
     OperationState,
@@ -555,6 +556,35 @@ class OperationJournal:
             ) from error
         entries[index] = replacement
         self._write()
+
+    def settle_applied_entries(self) -> int:
+        """Take entries that reached their planned result out of recovery scope.
+
+        A finished workflow step's changes stand on their own, so a later
+        step's failure must not undo them. Settled entries stay in the journal
+        for inspection under ``settled_entries``. Return how many were settled.
+        """
+
+        entries = self.data["entries"]
+        assert isinstance(entries, list)
+        remaining: list[Any] = []
+        settled: list[Any] = []
+        for raw in entries:
+            if not isinstance(raw, dict):
+                raise ManifestError("operation journal contains an invalid recovery entry")
+            try:
+                phase = EntryProgress.from_manifest(raw).phase
+            except LifecycleError as error:
+                raise ManifestError(f"invalid recovery entry: {error}") from error
+            (settled if phase is EntryPhase.APPLIED else remaining).append(raw)
+        if settled:
+            previous = self.data.get("settled_entries", [])
+            if not isinstance(previous, list):
+                raise ManifestError("operation journal has invalid settled entries")
+            self.data["settled_entries"] = [*previous, *settled]
+            self.data["entries"] = remaining
+            self._write()
+        return len(settled)
 
     def mark_started(self, index: int) -> None:
         """Record that an entry can require recovery."""

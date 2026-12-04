@@ -194,11 +194,13 @@ def test_outside_window_does_not_start_nix(
     assert capsys.readouterr().out == ("Skipped: outside the 03:00–04:00 local update window.\n")
 
 
+@pytest.mark.parametrize("nix_output", ["determinate", "upstream", "legacy"])
 @pytest.mark.parametrize("fail_verify", [False, True])
 def test_candidate_application_and_verification_rollback(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     fail_verify: bool,
+    nix_output: str,
 ) -> None:
     from dotfiles_setup.nix_profile import ProfileElement
 
@@ -261,7 +263,16 @@ def test_candidate_application_and_verification_rollback(
         def run(self, args, cwd, *, cleanup=False):
             calls.append(args)
             if "metadata" in args:
+                assert nix_output == "legacy"
                 return json.dumps({"locked": revision(2)})
+            if "prefetch" in args:
+                locked = revision(2)
+                result = {"hash": locked["narHash"]}
+                if nix_output != "legacy":
+                    if nix_output == "upstream":
+                        del locked["narHash"]
+                    result["locked"] = locked
+                return json.dumps(result)
             if args[0] == "git":
                 subprocess.run(args, cwd=cwd, check=True, capture_output=True)
             elif args[0] == "make":

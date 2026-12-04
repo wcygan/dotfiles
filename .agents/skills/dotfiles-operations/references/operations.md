@@ -259,11 +259,16 @@ managed nightly lockfile are inventoried by `links.nightly_files`; these are
 journaled files, not default configuration links.
 
 Only newly observed direct GitHub input snapshots that have completed a
-seven-day quarantine are eligible. Observation age is machine-local, not a
-claim about individual upstream releases or Git commit age. Candidate build and
-repository checks run before application. Leave the resulting lockfile and
-backups for review; do not auto-commit or push. Unrelated edits, pending recovery,
-or an active setup mutation stop the run. See README for logs and rollback.
+seven-day quarantine are eligible. Each run reads the branch head with
+`nix flake prefetch --json --refresh` and uses the top-level store hash as the
+lockfile's `narHash`. Older Nix versions that omit `locked` from prefetch
+output use `nix flake metadata`. Repeated `Nix returned invalid GitHub
+revision metadata` lines in `scheduler.log` mean the updater is failing to
+record observations. Observation age measures how long this machine has
+known about the snapshot. Candidate builds and repository checks run before
+application. Leave the resulting lockfile and backups for review. Do not
+auto-commit or push. Unrelated edits, pending recovery, or an active setup
+mutation stop the run. See README for logs and rollback.
 First enablement is explicit. Subsequent normal installs reconcile a remembered
 opt-in, including recovering a requested-but-incomplete setup. Enable/repair
 runs an ephemeral scheduler job through the actual bootstrap entry point.

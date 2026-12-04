@@ -238,21 +238,39 @@ def update(repo: Path, journal: OperationJournal, commands: Commands, state: dic
         if not all(re.fullmatch(r"[A-Za-z0-9_.\-/]+", part) for part in (owner, project, ref)):
             raise NightlyError("invalid GitHub input reference")
         reference = f"github:{owner}/{project}/{ref}"
-        metadata = json.loads(
+        prefetched = json.loads(
             commands.run(
                 [
                     *NIX,
                     "flake",
-                    "metadata",
+                    "prefetch",
                     "--json",
                     "--refresh",
-                    "--no-write-lock-file",
                     reference,
                 ],
                 repo,
             )
         )
-        locked = metadata["locked"]
+        if "locked" in prefetched:
+            # Upstream Nix can omit narHash from locked; the store hash is
+            # reported at the top level by both Nix implementations.
+            locked = {**prefetched["locked"], "narHash": prefetched["hash"]}
+        else:
+            # Older Nix versions report only the hash and store path here.
+            locked = json.loads(
+                commands.run(
+                    [
+                        *NIX,
+                        "flake",
+                        "metadata",
+                        "--json",
+                        "--refresh",
+                        "--no-write-lock-file",
+                        reference,
+                    ],
+                    repo,
+                )
+            )["locked"]
         now = time.time()
         if locked.get("owner") != owner or locked.get("repo") != project:
             raise NightlyError("Nix resolved an unexpected input repository")

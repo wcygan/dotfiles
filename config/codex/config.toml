@@ -1,22 +1,15 @@
 # Personal Codex defaults tracked by dotfiles.
 # Keep auth, generated state, and machine-specific [projects] trust entries out of git.
 approval_policy = "never"
-approvals_reviewer = "user"
 sandbox_mode = "danger-full-access"
 personality = "pragmatic"
-suppress_unstable_features_warning = true
-service_tier = "default"
-model = "gpt-6-luna"
-model_reasoning_effort = "medium"
 model_verbosity = "low"
 
 [plugins."github@openai-curated"]
 enabled = true
 
 [features]
-goals = true
 multi_agent_v2 = true
-memories = false
 # Allow structured questions during Default-mode tasks.
 default_mode_request_user_input = true
 

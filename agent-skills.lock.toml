@@ -1,5 +1,5 @@
 version = 2
 repository = "wcygan/agent-skills"
-commit = "10d5ecb475f291f27e56eea4400ec650a463cde4"
+commit = "1c187e58e520ff791c8bac9af984e4f1297044dc"
 agent = "codex"
 directory = ".agents/skills"

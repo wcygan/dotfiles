@@ -101,7 +101,7 @@ echo ""
 # Check 5: Nix flake has all architectures
 echo "📦 Checking Nix flake architecture support..."
 if [[ -f flake.nix ]]; then
-  REQUIRED_SYSTEMS=("x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin")
+  REQUIRED_SYSTEMS=("x86_64-linux" "aarch64-linux" "aarch64-darwin")
   MISSING_SYSTEMS=()
 
   for sys in "${REQUIRED_SYSTEMS[@]}"; do

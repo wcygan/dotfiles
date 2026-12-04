@@ -64,7 +64,7 @@ nix profile list --json
 
 1. Edit only `flake.nix`, retaining its existing package grouping and supported
    systems. Do not update `flake.lock` for a package-list change.
-2. Run `make test-pre`, then `make test-eval` for the four-system contract.
+2. Run `make test-pre`, then `make test-eval` for all declared systems.
 3. After authority to mutate the user profile, run:
 
    ```bash

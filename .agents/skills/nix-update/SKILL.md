@@ -33,7 +33,7 @@ packages actually selected in `flake.nix` before and after the update. Follow
 the input, target system, and local overrides used by each package. Report any
 version you could not determine.
 
-For a lock change, run `make test-eval` to evaluate all four declared systems,
+For a lock change, run `make test-eval` to evaluate all declared systems,
 `nix build .#default --dry-run --no-write-lock-file` for the host build plan,
 and `make test-pre`. After a profile application, run `./bootstrap.sh verify`.
 If a combined update fails, inspect the lock diff and profile state to find

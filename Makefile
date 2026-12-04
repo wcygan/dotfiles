@@ -38,7 +38,7 @@ help:
 	@echo "Validation:"
 	@echo "  make test                    - Run the locked Python test suite in the Nix dev shell"
 	@echo "  make test-syntax             - Parse shell and workflow-owned source files"
-	@echo "  make test-eval               - Evaluate all four flake systems without building"
+	@echo "  make test-eval               - Evaluate all declared flake systems without building"
 	@echo "  make test-linux              - Tests, install twice, doctor, verify in an Ubuntu container"
 	@echo "  make test-docker             - Install twice, doctor, verify on Ubuntu and Fedora"
 	@echo "  make test-macos              - Run install twice in an isolated macOS HOME"

@@ -11,7 +11,7 @@ use Home Manager. The key invariants are:
 - package definitions in `flake.nix` and configurations in `config/**`;
 - exact, read-only post-install verification;
 - serialized, journaled, recoverable mutations;
-- four-system evaluation and economical platform acceptance;
+- evaluation for Apple Silicon and both Linux targets and economical platform acceptance;
 - machine-local credentials and mutable application state.
 
 ## Layered Setup Flow
@@ -60,7 +60,7 @@ verification still runs so the final report describes the actual host state.
 | Layer | Technology | Source of truth |
 | --- | --- | --- |
 | Package graph | Nix flakes / pinned nixpkgs | `flake.nix`, `flake.lock` |
-| Supported systems | x86_64/aarch64 Linux and Darwin | `flake.nix` |
+| Supported systems | Apple Silicon macOS, arm64 Linux, and x86-64 Linux | `flake.nix` |
 | Setup runtime | Python 3.13 standard library | `src/dotfiles_setup/**` |
 | Python environment | uv locked environment | `pyproject.toml`, `uv.lock` |
 | Tests and lint | pytest and Ruff | `tests/**`, `pyproject.toml` |

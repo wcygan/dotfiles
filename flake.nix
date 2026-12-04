@@ -2,8 +2,7 @@
   description = "System packages";
 
   inputs = {
-    # The final nixpkgs release branch that supports Intel macOS.
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
   };
 
@@ -13,7 +12,6 @@
       allSystems = [
         "x86_64-linux"
         "aarch64-linux"
-        "x86_64-darwin"
         "aarch64-darwin"
       ];
       forAllSystems =
@@ -44,26 +42,11 @@
                   "--with-ca-path=${cacert.hashed}/etc/ssl/certs"
                 ];
               });
-              modern = if pkgs.stdenv.hostPlatform.system == "x86_64-darwin" then pkgs else
-              import unstable {
+              modern = import unstable {
                 system = pkgs.stdenv.hostPlatform.system;
                 config.allowUnfree = true;
               };
-              inherit (modern) hyperfine typst graphviz ocrmypdf ffmpeg yt-dlp;
-              # Unstable no longer supports Intel macOS; retain its uv binary fallback.
-              uv = if pkgs.stdenv.hostPlatform.system != "x86_64-darwin" then modern.uv else
-              pkgs.stdenvNoCC.mkDerivation {
-                pname = "uv";
-                version = "0.13.4";
-                src = pkgs.fetchurl {
-                  url = "https://github.com/astral-sh/uv/releases/download/0.13.4/uv-x86_64-apple-darwin.tar.gz";
-                  hash = "sha256-e+Lc0xYSL0s+Wgp4ifYkgmbBRCU3ThBf99yXeRhGA6Y=";
-                };
-                dontConfigure = true;
-                dontBuild = true;
-                installPhase = "install -Dm755 uv uvx -t $out/bin";
-                meta = pkgs.uv.meta;
-              };
+              inherit (modern) hyperfine typst graphviz ocrmypdf ffmpeg yt-dlp uv;
               zed = pkgs.symlinkJoin {
                 name = "zed-${modern.zed-editor.version}";
                 paths = [ modern.zed-editor ];
@@ -75,13 +58,11 @@
                 src = pkgs.fetchurl {
                   url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-${{
                       aarch64-darwin = "darwin-aarch64";
-                      x86_64-darwin = "darwin-x64";
                       aarch64-linux = "linux-aarch64";
                       x86_64-linux = "linux-x64-baseline";
                   }.${pkgs.stdenv.hostPlatform.system}}.zip";
                   sha256 = {
                     aarch64-darwin = "c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510";
-                    x86_64-darwin = "50a3491f73abc2fe81673171a85762d3bc2cc1680ccecadd983de99adf77977e";
                     aarch64-linux = "baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e";
                     x86_64-linux = "e0446eb55995772eb9894bebae9a6be368d985a8b9271ee124486f9946eedd76";
                   }.${pkgs.stdenv.hostPlatform.system};
@@ -212,7 +193,7 @@
 
                 # Terminal multiplexer
                 zellij
-              ] ++ lib.optionals stdenv.isLinux [
+              ] ++ lib.optionals stdenv.hostPlatform.isLinux [
                 # Runtime for uv-managed binary wheels such as DuckDB.
                 stdenv.cc.cc.lib
               ];

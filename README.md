@@ -305,7 +305,7 @@ For reproducible per-project tool versions, use [nix-direnv](https://determinate
    {
      inputs.nixpkgs.url = "github:NixOS/nixpkgs";
      outputs = { self, nixpkgs }: {
-       devShells.x86_64-darwin.default = nixpkgs.legacyPackages.x86_64-darwin.mkShell {
+       devShells.aarch64-darwin.default = nixpkgs.legacyPackages.aarch64-darwin.mkShell {
          packages = [ /* project-specific tools */ ];
        };
      };
@@ -425,8 +425,8 @@ untracked files. Both compare with the merge base of `origin/main`.
 An unknown path or missing comparison selects the full suite.
 
 CI provisions Nix once per fresh native runner. A runner with a working daemon
-uses it immediately. Locked quality checks and four-system flake evaluation
-share the same runner and Nix store. Application config checks use a smaller
+uses it immediately. Locked quality checks and flake evaluation for Apple
+Silicon and both Linux targets share the same runner and Nix store. Application config checks use a smaller
 shell containing the pinned parsers. Ubuntu and Fedora acceptance images
 already contain Nix. Ubuntu can restore the default branch's locked-input
 archive. Fedora and cold Ubuntu branch builds download directly.
@@ -441,8 +441,7 @@ runs the Rust installer again if the component inventory or a required tool is m
 Pytest JUnit reports are retained on both success and failure. Documentation
 changes build on pull requests, but Pages deployment is restricted to a push to
 `main`. Native macOS 15 arm64 acceptance runs weekly or manually in an isolated
-temporary home; Intel macOS 15 acceptance is manual so routine pull requests
-remain Linux-only and economical.
+temporary home. Routine pull requests use Linux runners.
 
 The Python package lives in `src/dotfiles_setup/`: `cli.py` owns command
 parsing, while focused modules own profile management, linking and cleanup,
@@ -474,7 +473,7 @@ make test-pre      # Ruff plus the complete pytest suite
 make test-local    # ephemeral-HOME-focused pytest suite
 make test-shell    # shell-handoff pytest suite
 make test-syntax   # Bash and Fish parsing
-make test-eval     # all four flake systems, evaluation only
+make test-eval     # all declared flake systems, evaluation only
 make test-linux    # quick Linux evidence from macOS: tests, install twice,
                    # doctor, verify, smoke in Ubuntu (DOCKER_CASE=fedora for Fedora)
 make test-docker   # Python Ubuntu/Fedora driver

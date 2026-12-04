@@ -227,13 +227,13 @@ def test_all_system_evaluation_and_macos_acceptance_are_explicit() -> None:
     systems = re.search(r"allSystems = \[(.*?)\];", flake, re.DOTALL)
     assert systems is not None
     assert sorted(re.findall(r'"([^"]+)"', systems[1])) == sorted(
-        ("x86_64-linux", "aarch64-linux", "x86_64-darwin", "aarch64-darwin")
+        ("x86_64-linux", "aarch64-linux", "aarch64-darwin")
     )
     assert "flake check --all-systems --no-build --no-write-lock-file" in makefile
     assert "runs-on: macos-15" in macos
-    assert "runs-on: macos-15-intel" in macos
+    assert "macos-15-intel" not in macos
     assert "schedule:" in macos and "workflow_dispatch:" in macos
-    assert macos.count("make test-macos") == 2
+    assert macos.count("make test-macos") == 1
     assert '["./bootstrap.sh", "verify"]' in REPO_ROOT.joinpath("tests/macos_e2e.py").read_text()
     assert "git diff --exit-code" in macos
 

@@ -85,7 +85,7 @@ jobs:
         if: steps.inputs.outputs.skip == 'true' && steps.inputs.outputs.shell == 'true'
         run: make test-syntax test-shell
 
-      - name: Evaluate all four systems with the provisioned daemon
+      - name: Evaluate all declared systems with the provisioned daemon
         if: steps.inputs.outputs.skip != 'true'
         run: make test-eval
 

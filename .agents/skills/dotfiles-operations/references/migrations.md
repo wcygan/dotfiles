@@ -4,6 +4,13 @@ Read this reference before changing compatibility guarantees, restoring retired
 behavior, or replacing a setup boundary. Add an entry when a breaking change is
 intentional, alongside focused migration tests.
 
+## 2026-12-03 — Adopt Nixpkgs 26.11 and retire Intel Mac support
+
+The stable package input now follows `nixos-26.11`. The flake supports Apple
+Silicon macOS, arm64 Linux, and x86-64 Linux. Intel Mac users can use a
+checkout from before this migration with its pinned 26.05 input. The
+repository policy test checks the supported systems and macOS workflow.
+
 ## 2026-11-22 — A clean failure after an applied batch ends recovery-needed
 
 An install whose late step fails before staging anything used to end the

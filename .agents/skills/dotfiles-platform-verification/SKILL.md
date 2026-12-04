@@ -68,7 +68,6 @@ hand. Details and evidence commands are in
 
 State these explicitly in a handoff:
 
-- Intel macOS is not covered by Tart; the Intel job is manual in GitHub Actions.
 - Docker covers Ubuntu and Fedora userland, not real Linux hardware or the host
   kernel.
 - WSL is not covered by the local matrix.

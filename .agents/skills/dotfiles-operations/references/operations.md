@@ -237,8 +237,8 @@ applying them, `make update` changes `flake.lock` and then updates the profile.
 Run `./bootstrap.sh verify` after application. Ordinary develop, profile, test,
 and CI consumers must retain `--no-write-lock-file` behavior.
 
-The selected nixpkgs branch must continue supporting all four declared
-systems, including Intel macOS. A successful Linux build is not proof of that
+The selected nixpkgs branch must support Apple Silicon macOS and both Linux
+targets (x86-64 and arm64). A successful Linux build is not proof of that
 contract; run `make test-eval` and use macOS evidence when behavior is
 platform-sensitive.
 
@@ -310,7 +310,7 @@ through an intentional dependency/runtime update and verify with
 | Documentation | `make docs-build` |
 | Broad setup/recovery change | all non-Docker gates, Docker matrix, explicit recovery tests, live read-only verify |
 
-`make test-eval` evaluates all four systems but does not build them. Docker
+`make test-eval` evaluates all declared systems but does not build them. Docker
 acceptance covers Ubuntu and Fedora, not macOS. Record those distinctions in
 the handoff.
 
@@ -342,9 +342,8 @@ Make targets canonical so CI and developer acceptance cannot drift apart.
 ### macOS acceptance
 
 `.github/workflows/macos.yml` runs Apple Silicon weekly or manually in an
-isolated HOME/XDG/CODEX/RUSTUP/CARGO tree. Intel macOS is manual to control
-cost. Both run `make test-macos`: locked tests, install twice, doctor, and strict
-verification.
+isolated HOME/XDG/CODEX/RUSTUP/CARGO tree. It runs `make test-macos` for
+locked tests, two installs, doctor, and strict verification.
 
 Locally, `make test-macos` runs that isolated-tree flow without a VM, and
 `make test-macos-vm` runs it in an ephemeral Tart VM (Apple Silicon only). The

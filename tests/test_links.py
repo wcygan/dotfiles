@@ -41,6 +41,8 @@ def test_links_use_absolute_sources_and_are_idempotent(tmp_path: Path) -> None:
     assert compatibility_agents.resolve() == authoritative_agents.resolve()
     assert (home / ".agents" / "AGENTS.md").readlink() == authoritative_agents.resolve()
     assert (codex / "AGENTS.md").readlink() == authoritative_agents.resolve()
+    assert (home / ".claude" / "CLAUDE.md").readlink() == authoritative_agents.resolve()
+    assert (home / ".gemini" / "AGENTS.md").readlink() == authoritative_agents.resolve()
     assert not (codex / "config.toml").is_symlink()
     template = repo / "config" / "codex" / "config.toml"
     assert (codex / "config.toml").read_text() == template.read_text()
@@ -81,6 +83,8 @@ def test_relative_config_overrides_fall_back_inside_home(tmp_path: Path) -> None
     assert not direnv_config.parent.is_symlink()
     assert (home / ".agents" / "AGENTS.md").is_symlink()
     assert (home / ".codex" / "AGENTS.md").is_symlink()
+    assert (home / ".claude" / "CLAUDE.md").is_symlink()
+    assert (home / ".gemini" / "AGENTS.md").is_symlink()
     assert not (Path.cwd() / "relative-config").exists()
     assert not (Path.cwd() / "relative-codex").exists()
 
@@ -157,7 +161,11 @@ def test_codex_home_at_shared_agents_root_has_one_agents_link(tmp_path: Path) ->
     agents_destination = agents_home / "AGENTS.md"
     assert [link.destination for link in links].count(agents_destination) == 1
     claude_instructions = home / ".claude" / "CLAUDE.md"
+    gemini_instructions = home / ".gemini" / "AGENTS.md"
     assert [link.source for link in links if link.destination == claude_instructions] == [
+        (repo / "config" / "agents" / "AGENTS.md").resolve()
+    ]
+    assert [link.source for link in links if link.destination == gemini_instructions] == [
         (repo / "config" / "agents" / "AGENTS.md").resolve()
     ]
 
@@ -166,6 +174,7 @@ def test_codex_home_at_shared_agents_root_has_one_agents_link(tmp_path: Path) ->
 
     assert agents_destination.readlink() == (repo / "config" / "agents" / "AGENTS.md").resolve()
     assert claude_instructions.readlink() == (repo / "config" / "agents" / "AGENTS.md").resolve()
+    assert gemini_instructions.readlink() == (repo / "config" / "agents" / "AGENTS.md").resolve()
 
 
 def test_migrates_symlinked_codex_config_but_preserves_local_state(tmp_path: Path) -> None:

@@ -118,6 +118,8 @@ def test_linker_and_codex_templates_are_wired() -> None:
     assert 'agents_source = config / "agents" / "AGENTS.md"' in linker
     assert "Link(agents_source, shared_agents)" in linker
     assert "Link(agents_source, codex_agents)" in linker
+    assert "Link(agents_source, claude_instructions)" in linker
+    assert "Link(agents_source, gemini_instructions)" in linker
     assert (REPO_ROOT / "config/codex/config.toml").is_file()
     assert (REPO_ROOT / "config/agents/AGENTS.md").is_file()
     compatibility_agents = REPO_ROOT / "config/codex/AGENTS.md"

@@ -356,6 +356,8 @@ def test_shared_and_codex_agents_links_are_verified(tmp_path: Path) -> None:
     agents_destinations = (
         home / ".agents" / "AGENTS.md",
         home / ".codex" / "AGENTS.md",
+        home / ".claude" / "CLAUDE.md",
+        home / ".gemini" / "AGENTS.md",
     )
     for destination in agents_destinations:
         result = next(item for item in results if item.name == f"link:{destination}")

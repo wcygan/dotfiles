@@ -79,10 +79,13 @@ def managed_links(
     codex_agents = codex_home / "AGENTS.md"
     # Claude Code reads user-level instructions only from ~/.claude/CLAUDE.md.
     claude_instructions = home / ".claude" / "CLAUDE.md"
+    # Antigravity reads user-level instructions from ~/.gemini/AGENTS.md.
+    gemini_instructions = home / ".gemini" / "AGENTS.md"
     agents_links = [Link(agents_source, shared_agents)]
     if codex_agents != shared_agents:
         agents_links.append(Link(agents_source, codex_agents))
     agents_links.append(Link(agents_source, claude_instructions))
+    agents_links.append(Link(agents_source, gemini_instructions))
     return (
         Link(config / "git", config_home / "git"),
         Link(config / "tmux" / "tmux.conf", home / ".tmux.conf"),

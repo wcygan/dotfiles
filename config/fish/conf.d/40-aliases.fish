@@ -92,6 +92,7 @@ alias p 'prime-agent --provider openai-codex --model openai-codex/gpt-6-luna --t
 alias lfgc 'codex --no-daemon --dangerously-bypass-approvals-and-sandbox'
 alias lfg 'claude --dangerously-skip-permissions'
 alias lfgt 'claude --dangerously-skip-permissions --tmux --worktree'
+alias lfga 'agy --dangerously-skip-permissions'
 alias reload 'exec fish -l'
 
 # Keep the Mac awake while a command runs (macOS only).

@@ -156,8 +156,10 @@ Other Codex state is managed narrowly:
 `config/codex/config.toml` is a portable template copied to
 `${CODEX_HOME:-~/.codex}/config.toml` only when missing, and
 `config/agents/AGENTS.md` is the authoritative global instruction file linked to
-`~/.agents/AGENTS.md`, `${CODEX_HOME:-~/.codex}/AGENTS.md`, and
-`~/.claude/CLAUDE.md` (the only user-level file Claude Code reads).
+`~/.agents/AGENTS.md`, `${CODEX_HOME:-~/.codex}/AGENTS.md`,
+`~/.claude/CLAUDE.md` (the only user-level file Claude Code reads), and
+`~/.gemini/AGENTS.md` (read globally by Antigravity App, CLI, IDE extensions,
+and remote agents).
 `config/codex/AGENTS.md` remains a repository compatibility link to that source.
 Skills, the GitHub CLI skill lock, custom agents, and the rest of `CODEX_HOME`
 remain machine-local outputs rather than repository content. Codex may write

@@ -160,6 +160,9 @@ Other Codex state is managed narrowly:
 `~/.claude/CLAUDE.md` (the only user-level file Claude Code reads), and
 `~/.gemini/AGENTS.md` (read globally by Antigravity App, CLI, IDE extensions,
 and remote agents).
+`bootstrap.sh link` also ensures Antigravity's Turbo permission preset keys in
+`~/.gemini/config/config.json` while preserving machine-local state (plugins,
+sidecars, remote control hostname, and permission grants).
 `config/codex/AGENTS.md` remains a repository compatibility link to that source.
 Skills, the GitHub CLI skill lock, custom agents, and the rest of `CODEX_HOME`
 remain machine-local outputs rather than repository content. Codex may write

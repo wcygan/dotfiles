@@ -127,6 +127,8 @@ introduced. Nightly lockfile application alone has explicit update authority.
 
 - platform-specific links defined only by `links.managed_links(...)`;
 - npm prefix and release-age settings in `~/.npmrc`;
+- Antigravity Turbo permission preset keys in `~/.gemini/config/config.json`
+  (preserving machine-local plugins, sidecars, remote control state, and grants);
 - the optional Bash/zsh Fish handoff blocks;
 - the local Git identity file when explicitly configured;
 - the shared, Codex, and Antigravity `AGENTS.md` links (`~/.agents/AGENTS.md`,

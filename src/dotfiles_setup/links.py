@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from collections.abc import Callable, Mapping
@@ -206,6 +207,81 @@ def _prepare_npm(home: Path, *, output: Output) -> _PreparedFile | None:
     return _PreparedFile(mutation, f"-> {label} npm settings in {npmrc}")
 
 
+ANTIGRAVITY_TURBO_USER_SETTINGS: Mapping[str, str | bool] = {
+    "permissionPreset": "AGENT_PERMISSION_PRESET_TURBO",
+    "autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
+    "enableTerminalSandbox": False,
+    "nonWorkspaceFileAccessPolicy": "AGENT_SETTING_POLICY_ALLOW",
+}
+
+
+def _normalised_antigravity_config(contents: str, *, path: Path) -> str:
+    if not contents.strip():
+        data: dict[str, object] = {}
+    else:
+        try:
+            loaded = json.loads(contents)
+        except json.JSONDecodeError as error:
+            raise LinkError(f"Antigravity config is not valid JSON ({path}): {error}") from error
+        if not isinstance(loaded, dict):
+            raise LinkError(f"Antigravity config must be a JSON object ({path})")
+        data = loaded
+
+    raw_user_settings = data.get("userSettings")
+    if raw_user_settings is None:
+        user_settings: dict[str, object] = {}
+        data["userSettings"] = user_settings
+    elif not isinstance(raw_user_settings, dict):
+        raise LinkError(f"Antigravity config userSettings must be a JSON object ({path})")
+    else:
+        user_settings = raw_user_settings
+
+    already_configured = all(
+        key in user_settings
+        and type(user_settings[key]) is type(value)
+        and user_settings[key] == value
+        for key, value in ANTIGRAVITY_TURBO_USER_SETTINGS.items()
+    )
+    if already_configured and contents.strip():
+        return contents
+
+    user_settings.update(ANTIGRAVITY_TURBO_USER_SETTINGS)
+    return json.dumps(data, indent=2, sort_keys=True) + "\n"
+
+
+def _prepare_antigravity_config(home: Path, *, output: Output) -> _PreparedFile | None:
+    config_path = home / ".gemini" / "config" / "config.json"
+    try:
+        selected = capture_scoped_file_input(config_path, scope_root=home)
+    except FileInputOutsideScopeError as error:
+        raise LinkError(
+            "Antigravity config symlink resolves outside HOME: "
+            f"{error.visible_path} -> {error.effective_path}; "
+            "preserved without changes"
+        ) from error
+    effective_path = selected.effective_path
+    captured = selected.captured
+    original = captured.contents.decode() if captured.contents is not None else ""
+    updated = _normalised_antigravity_config(original, path=config_path)
+    visible_kind = "symlink" if config_path.is_symlink() else captured.state.kind
+    state = npmrc_state(visible_kind, original, updated)
+    action = NPMRC_ACTIONS[state]
+    if action is NpmrcAction.NOOP:
+        output(f"-> Antigravity Turbo mode already configured in {config_path}")
+        return None
+    mode = captured.state.mode if captured.state.mode is not None else 0o600
+    mutation = FileMutation(
+        destination=effective_path,
+        visible_destination=config_path,
+        source="antigravity-config",
+        contents=updated.encode(),
+        mode=mode,
+        precondition=captured.state,
+    )
+    label = "Configured" if action is NpmrcAction.CREATE else "Updated"
+    return _PreparedFile(mutation, f"-> {label} Antigravity Turbo mode in {config_path}")
+
+
 def _prepare_codex_template(repo_root: Path, codex_home: Path) -> _PreparedFile | str:
     source = repo_root.resolve() / "config" / "codex" / "config.toml"
     destination = codex_home / "config.toml"
@@ -262,6 +338,8 @@ def _show_dry_run(
     output(f"[DRY] Would ensure npm global prefix in {npmrc}: ${{HOME}}/.local")
     output("[DRY] Would ensure npm minimum release age: 1 day")
     output(f"[DRY] Would ensure npm global directories exist under: {home / '.local'}")
+    antigravity_config = home / ".gemini" / "config" / "config.json"
+    output(f"[DRY] Would ensure Antigravity Turbo mode in {antigravity_config}")
     destination = codex_home / "config.toml"
     source = repo_root.resolve() / "config" / "codex" / "config.toml"
     if destination.is_symlink():
@@ -329,12 +407,13 @@ def link_config(
         raise LinkError(f"managed source is missing ({rendered}); no destinations were changed")
     try:
         prepared_npm = _prepare_npm(home, output=output)
+        prepared_antigravity = _prepare_antigravity_config(home, output=output)
         prepared_codex = _prepare_codex_template(repo_root, codex_home)
     except (MutationExecutionError, OSError) as error:
         raise LinkError(f"cannot prepare link setup: {error}") from error
     prepared_files = tuple(
         prepared
-        for prepared in (prepared_npm, prepared_codex)
+        for prepared in (prepared_npm, prepared_antigravity, prepared_codex)
         if isinstance(prepared, _PreparedFile)
     )
     preserved_codex_message = prepared_codex if isinstance(prepared_codex, str) else None

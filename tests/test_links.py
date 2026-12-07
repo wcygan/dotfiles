@@ -453,3 +453,94 @@ def test_current_symlinked_npmrc_is_not_rewritten(tmp_path: Path) -> None:
     assert not any("Updated npm settings" in line for line in second)
     assert (home / ".npmrc").is_symlink()
     assert not list(home.glob("*.backup.*"))
+
+
+def test_antigravity_config_creates_turbo_defaults_with_private_mode(tmp_path: Path) -> None:
+    import json
+
+    home = tmp_path / "home"
+    home.mkdir()
+
+    link_config(Path.cwd(), environ=environment(home), system="Linux", now=lambda: 456)
+
+    config_path = home / ".gemini" / "config" / "config.json"
+    assert config_path.is_file()
+    assert (config_path.stat().st_mode & 0o777) == 0o600
+    loaded = json.loads(config_path.read_text())
+    assert loaded == {
+        "userSettings": {
+            "autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
+            "enableTerminalSandbox": False,
+            "nonWorkspaceFileAccessPolicy": "AGENT_SETTING_POLICY_ALLOW",
+            "permissionPreset": "AGENT_PERMISSION_PRESET_TURBO",
+        }
+    }
+
+
+def test_antigravity_config_updates_to_turbo_preserving_local_state(tmp_path: Path) -> None:
+    import json
+
+    home = tmp_path / "home"
+    config_path = home / ".gemini" / "config" / "config.json"
+    config_path.parent.mkdir(parents=True)
+    original = {
+        "plugins": {"swarm": {"enabled": True}},
+        "sidecars": {"swarm/swarm_board": {"projectId": "local-id"}},
+        "userSettings": {
+            "autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO",
+            "enableTerminalSandbox": True,
+            "globalPermissionGrants": {"allow": ["command(gh)"]},
+            "nonWorkspaceFileAccessPolicy": "AGENT_SETTING_POLICY_ASK",
+            "permissionPreset": "AGENT_PERMISSION_PRESET_AUTO",
+            "remoteControlHostname": "local-host",
+        },
+    }
+    config_path.write_text(json.dumps(original, indent=2))
+
+    link_config(Path.cwd(), environ=environment(home), system="Linux", now=lambda: 456)
+
+    updated = json.loads(config_path.read_text())
+    assert updated["plugins"] == {"swarm": {"enabled": True}}
+    assert updated["sidecars"] == {"swarm/swarm_board": {"projectId": "local-id"}}
+    assert updated["userSettings"]["globalPermissionGrants"] == {"allow": ["command(gh)"]}
+    assert updated["userSettings"]["remoteControlHostname"] == "local-host"
+    assert updated["userSettings"]["permissionPreset"] == "AGENT_PERMISSION_PRESET_TURBO"
+    assert (
+        updated["userSettings"]["autoExecutionPolicy"] == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
+    )
+    assert updated["userSettings"]["enableTerminalSandbox"] is False
+    assert updated["userSettings"]["nonWorkspaceFileAccessPolicy"] == "AGENT_SETTING_POLICY_ALLOW"
+    assert (config_path.parent / "config.json.backup.456").is_file()
+
+    second: list[str] = []
+    link_config(
+        Path.cwd(), environ=environment(home), system="Linux", now=lambda: 456, output=second.append
+    )
+    assert any("Antigravity Turbo mode already configured" in line for line in second)
+    assert not (config_path.parent / "config.json.backup.456.1").exists()
+
+
+def test_antigravity_config_rejects_invalid_json_without_clobbering(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    config_path = home / ".gemini" / "config" / "config.json"
+    config_path.parent.mkdir(parents=True)
+    config_path.write_text("{not valid json")
+
+    with pytest.raises(LinkError, match="not valid JSON"):
+        link_config(Path.cwd(), environ=environment(home), system="Linux", now=lambda: 456)
+
+    assert config_path.read_text() == "{not valid json"
+
+
+def test_antigravity_config_rejects_symlink_outside_home(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    config_path = home / ".gemini" / "config" / "config.json"
+    config_path.parent.mkdir(parents=True)
+    outside = tmp_path / "outside-config.json"
+    outside.write_text("{}\n")
+    config_path.symlink_to(outside)
+
+    with pytest.raises(LinkError, match="resolves outside HOME"):
+        link_config(Path.cwd(), environ=environment(home), system="Linux", now=lambda: 456)
+
+    assert outside.read_text() == "{}\n"

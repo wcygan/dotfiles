@@ -215,71 +215,75 @@ ANTIGRAVITY_TURBO_USER_SETTINGS: Mapping[str, str | bool] = {
 }
 
 
-def _normalised_antigravity_config(contents: str, *, path: Path) -> str:
-    if not contents.strip():
-        data: dict[str, object] = {}
-    else:
-        try:
-            loaded = json.loads(contents)
-        except json.JSONDecodeError as error:
-            raise LinkError(f"Antigravity config is not valid JSON ({path}): {error}") from error
-        if not isinstance(loaded, dict):
-            raise LinkError(f"Antigravity config must be a JSON object ({path})")
-        data = loaded
-
-    raw_user_settings = data.get("userSettings")
-    if raw_user_settings is None:
-        user_settings: dict[str, object] = {}
-        data["userSettings"] = user_settings
-    elif not isinstance(raw_user_settings, dict):
-        raise LinkError(f"Antigravity config userSettings must be a JSON object ({path})")
-    else:
-        user_settings = raw_user_settings
-
-    already_configured = all(
-        key in user_settings
-        and type(user_settings[key]) is type(value)
-        and user_settings[key] == value
-        for key, value in ANTIGRAVITY_TURBO_USER_SETTINGS.items()
-    )
-    if already_configured and contents.strip():
-        return contents
-
-    user_settings.update(ANTIGRAVITY_TURBO_USER_SETTINGS)
-    return json.dumps(data, indent=2, sort_keys=True) + "\n"
+# Only these settings are managed. The applications own the rest of each file.
+JSON_CONFIG_PATHS = {
+    "antigravity-config": Path(".gemini/config/config.json"),
+    "t3-settings": Path(".t3/userdata/settings.json"),
+}
 
 
-def _prepare_antigravity_config(home: Path, *, output: Output) -> _PreparedFile | None:
-    config_path = home / ".gemini" / "config" / "config.json"
+def _json_object(contents: str, path: Path) -> dict[str, object]:
+    try:
+        loaded = json.loads(contents)
+    except json.JSONDecodeError as error:
+        raise LinkError(f"Config is not valid JSON ({path}): {error}") from error
+    if not isinstance(loaded, dict):
+        raise LinkError(f"Config must be a JSON object ({path})")
+    return loaded
+
+
+def _prepare_json_config(
+    home: Path,
+    source: str,
+    label: str,
+    settings: Mapping[str, object],
+    *,
+    section: str | None = None,
+    output: Output,
+) -> _PreparedFile | None:
+    config_path = home / JSON_CONFIG_PATHS[source]
     try:
         selected = capture_scoped_file_input(config_path, scope_root=home)
     except FileInputOutsideScopeError as error:
         raise LinkError(
-            "Antigravity config symlink resolves outside HOME: "
+            f"{label} config symlink resolves outside HOME: "
             f"{error.visible_path} -> {error.effective_path}; "
             "preserved without changes"
         ) from error
-    effective_path = selected.effective_path
     captured = selected.captured
     original = captured.contents.decode() if captured.contents is not None else ""
-    updated = _normalised_antigravity_config(original, path=config_path)
-    visible_kind = "symlink" if config_path.is_symlink() else captured.state.kind
-    state = npmrc_state(visible_kind, original, updated)
-    action = NPMRC_ACTIONS[state]
-    if action is NpmrcAction.NOOP:
-        output(f"-> Antigravity Turbo mode already configured in {config_path}")
+    data = _json_object(original, config_path) if original.strip() else {}
+    target = data
+    if section is not None:
+        if data.get(section) is None:
+            data[section] = {}
+        nested = data[section]
+        if not isinstance(nested, dict):
+            raise LinkError(f"Config {section} must be a JSON object ({config_path})")
+        target = nested
+
+    if all(
+        key in target and type(target[key]) is type(value) and target[key] == value
+        for key, value in settings.items()
+    ):
+        output(f"-> {label} already configured in {config_path}")
         return None
-    mode = captured.state.mode if captured.state.mode is not None else 0o600
+    target.update(settings)
+    # Match T3's key order and Unicode formatting so only the preference changes.
+    if source == "t3-settings":
+        updated = json.dumps(data, indent=2, ensure_ascii=False)
+    else:
+        updated = json.dumps(data, indent=2, sort_keys=True)
     mutation = FileMutation(
-        destination=effective_path,
+        destination=selected.effective_path,
         visible_destination=config_path,
-        source="antigravity-config",
-        contents=updated.encode(),
-        mode=mode,
+        source=source,
+        contents=(updated + "\n").encode(),
+        mode=captured.state.mode if captured.state.mode is not None else 0o600,
         precondition=captured.state,
     )
-    label = "Configured" if action is NpmrcAction.CREATE else "Updated"
-    return _PreparedFile(mutation, f"-> {label} Antigravity Turbo mode in {config_path}")
+    action = "Configured" if captured.state.kind == "absent" else "Updated"
+    return _PreparedFile(mutation, f"-> {action} {label} in {config_path}")
 
 
 def _prepare_codex_template(repo_root: Path, codex_home: Path) -> _PreparedFile | str:
@@ -338,8 +342,10 @@ def _show_dry_run(
     output(f"[DRY] Would ensure npm global prefix in {npmrc}: ${{HOME}}/.local")
     output("[DRY] Would ensure npm minimum release age: 1 day")
     output(f"[DRY] Would ensure npm global directories exist under: {home / '.local'}")
-    antigravity_config = home / ".gemini" / "config" / "config.json"
+    antigravity_config = home / JSON_CONFIG_PATHS["antigravity-config"]
     output(f"[DRY] Would ensure Antigravity Turbo mode in {antigravity_config}")
+    t3_settings = home / JSON_CONFIG_PATHS["t3-settings"]
+    output(f"[DRY] Would ensure T3 Code default permissions for new threads in {t3_settings}")
     destination = codex_home / "config.toml"
     source = repo_root.resolve() / "config" / "codex" / "config.toml"
     if destination.is_symlink():
@@ -407,13 +413,28 @@ def link_config(
         raise LinkError(f"managed source is missing ({rendered}); no destinations were changed")
     try:
         prepared_npm = _prepare_npm(home, output=output)
-        prepared_antigravity = _prepare_antigravity_config(home, output=output)
+        prepared_antigravity = _prepare_json_config(
+            home,
+            "antigravity-config",
+            "Antigravity Turbo mode",
+            ANTIGRAVITY_TURBO_USER_SETTINGS,
+            section="userSettings",
+            output=output,
+        )
+        t3_source = repo_root / "config" / "t3" / "settings.json"
+        prepared_t3 = _prepare_json_config(
+            home,
+            "t3-settings",
+            "T3 Code default permissions for new threads",
+            _json_object(t3_source.read_text(), t3_source),
+            output=output,
+        )
         prepared_codex = _prepare_codex_template(repo_root, codex_home)
-    except (MutationExecutionError, OSError) as error:
+    except (MutationExecutionError, OSError, UnicodeError) as error:
         raise LinkError(f"cannot prepare link setup: {error}") from error
     prepared_files = tuple(
         prepared
-        for prepared in (prepared_npm, prepared_antigravity, prepared_codex)
+        for prepared in (prepared_npm, prepared_antigravity, prepared_t3, prepared_codex)
         if isinstance(prepared, _PreparedFile)
     )
     preserved_codex_message = prepared_codex if isinstance(prepared_codex, str) else None

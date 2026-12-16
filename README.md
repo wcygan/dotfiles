@@ -169,6 +169,12 @@ remain machine-local outputs rather than repository content. Codex may write
 machine-specific `[projects]` trust entries into the local config; keep those
 out of the tracked template.
 
+Each `./bootstrap.sh install` or `./bootstrap.sh link` sets **Full access** as
+the default for new T3 Code threads. Agents can run commands and edit files
+without approval prompts. Setup merges [the default](config/t3/settings.json)
+into `~/.t3/userdata/settings.json` and preserves project overrides and other
+preferences. Existing threads keep their permissions.
+
 Pi credentials, sessions, models, and global catalogs remain machine-local
 state.
 

@@ -36,10 +36,13 @@ def _environment(home: Path) -> dict[str, str]:
     return {"HOME": str(home)}
 
 
-def _write_codex_template(repo_root: Path) -> None:
+def _write_config_templates(repo_root: Path) -> None:
     template = repo_root / "config" / "codex" / "config.toml"
     template.parent.mkdir(parents=True)
     template.write_text("model = 'test'\n")
+    t3 = repo_root / "config" / "t3" / "settings.json"
+    t3.parent.mkdir(parents=True)
+    t3.write_text('{"defaultRuntimeMode": "full-access"}')
 
 
 def test_missing_source_is_detected_before_any_destination_changes(
@@ -80,7 +83,7 @@ def test_failed_replacement_restores_destination_from_backup(
         "dotfiles_setup.links.managed_links",
         lambda *_args, **_kwargs: (Link(source, destination),),
     )
-    _write_codex_template(tmp_path)
+    _write_config_templates(tmp_path)
     original_symlink = mutations_module._create_symlink
 
     def fail_destination_symlink(
@@ -119,7 +122,7 @@ def test_failed_automatic_restore_creates_recoverable_manifest(
         "dotfiles_setup.links.managed_links",
         lambda *_args, **_kwargs: (Link(source, destination),),
     )
-    _write_codex_template(tmp_path)
+    _write_config_templates(tmp_path)
     original_symlink = mutations_module._create_symlink
     original_move = mutations_module._move_no_replace
 
@@ -179,7 +182,7 @@ def test_manifest_failure_after_link_replace_restores_prior_destination(
         "dotfiles_setup.links.managed_links",
         lambda *_args, **_kwargs: (Link(source, destination),),
     )
-    _write_codex_template(tmp_path)
+    _write_config_templates(tmp_path)
     journal = OperationJournal("link", tmp_path, environ=values)
     journal.transition("applying")
     def fail_applied(index: int) -> None:
@@ -213,7 +216,7 @@ def test_atomic_npmrc_failure_preserves_original_and_rolls_back_links(
         "dotfiles_setup.links.managed_links",
         lambda *_args, **_kwargs: (Link(source, destination),),
     )
-    _write_codex_template(tmp_path)
+    _write_config_templates(tmp_path)
     original_move = mutations_module._move_no_replace
 
     def fail_npmrc(
@@ -235,24 +238,30 @@ def test_atomic_npmrc_failure_preserves_original_and_rolls_back_links(
     assert not (destination.exists() or destination.is_symlink())
 
 
-def test_interrupted_link_command_recovers_links_npm_and_codex(tmp_path: Path) -> None:
+def test_interrupted_link_command_recovers_links_and_local_settings(tmp_path: Path) -> None:
     home = tmp_path / "home"
     home.mkdir()
     values = _environment(home)
     npmrc = home / ".npmrc"
     npmrc.write_text("registry=https://example.invalid\n")
+    t3 = home / ".t3" / "userdata" / "settings.json"
+    t3.parent.mkdir(parents=True)
+    original = '{"defaultRuntimeMode": "approval-required"}'
+    t3.write_text(original)
     journal = OperationJournal("link", Path.cwd(), environ=values)
     journal.transition("applying")
 
     link_config(Path.cwd(), environ=values, system=os.uname().sysname, journal=journal)
     assert (home / ".config" / "git").is_symlink()
     assert (home / ".npmrc").is_file()
+    assert json.loads(t3.read_text())["defaultRuntimeMode"] == "full-access"
     assert (home / ".codex" / "config.toml").is_file()
 
     assert run_recovery(environ=values, apply=True, yes=True, output=lambda _: None) == 0
     assert not (home / ".config" / "git").exists()
     assert npmrc.read_text() == "registry=https://example.invalid\n"
     assert not (home / ".codex" / "config.toml").exists()
+    assert t3.read_text() == original
 
 
 def test_interrupted_link_command_recovers_a_missing_external_config_root(

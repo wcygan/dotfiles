@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -456,8 +457,6 @@ def test_current_symlinked_npmrc_is_not_rewritten(tmp_path: Path) -> None:
 
 
 def test_antigravity_config_creates_turbo_defaults_with_private_mode(tmp_path: Path) -> None:
-    import json
-
     home = tmp_path / "home"
     home.mkdir()
 
@@ -478,8 +477,6 @@ def test_antigravity_config_creates_turbo_defaults_with_private_mode(tmp_path: P
 
 
 def test_antigravity_config_updates_to_turbo_preserving_local_state(tmp_path: Path) -> None:
-    import json
-
     home = tmp_path / "home"
     config_path = home / ".gemini" / "config" / "config.json"
     config_path.parent.mkdir(parents=True)
@@ -544,3 +541,57 @@ def test_antigravity_config_rejects_symlink_outside_home(tmp_path: Path) -> None
         link_config(Path.cwd(), environ=environment(home), system="Linux", now=lambda: 456)
 
     assert outside.read_text() == "{}\n"
+
+
+@pytest.mark.parametrize("system", ["Darwin", "Linux"])
+def test_t3_default_is_private_and_respects_home(tmp_path: Path, system: str) -> None:
+    home = tmp_path / "home"
+    values = environment(home, xdg=tmp_path / "xdg", codex=tmp_path / "codex")
+    settings = home / ".t3" / "userdata" / "settings.json"
+    preview: list[str] = []
+    link_config(Path.cwd(), environ=values, system=system, dry_run=True, output=preview.append)
+    assert any("T3 Code default permissions" in line and str(settings) in line for line in preview)
+    assert not settings.exists()
+
+    link_config(Path.cwd(), environ=values, system=system)
+    assert json.loads(settings.read_text()) == {"defaultRuntimeMode": "full-access"}
+    assert settings.stat().st_mode & 0o777 == 0o600
+
+
+def test_t3_preserves_project_overrides_and_other_preferences(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    settings = home / ".t3" / "userdata" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    original = {
+        "defaultRuntimeMode": "approval-required",
+        "projectSettingsOverrides": {"café": {"defaultRuntimeMode": "approval-required"}},
+        "defaultThreadEnvMode": "worktree",
+    }
+    prior = json.dumps(original, indent=2, ensure_ascii=False) + "\n"
+    settings.write_text(prior)
+    settings.chmod(0o600)
+    values = environment(home)
+    link_config(Path.cwd(), environ=values, system="Darwin", now=lambda: 456)
+    assert json.loads(settings.read_text()) == {**original, "defaultRuntimeMode": "full-access"}
+    assert settings.read_text() == prior.replace("approval-required", "full-access", 1)
+    assert settings.with_name("settings.json.backup.456").read_text() == prior
+    assert settings.stat().st_mode & 0o777 == 0o600
+
+    # T3 may reformat the file. Leave the application's version untouched.
+    settings.write_text(json.dumps(json.loads(settings.read_text())))
+    before = settings.stat()
+    link_config(Path.cwd(), environ=values, system="Darwin", now=lambda: 457)
+    assert settings.stat().st_ino == before.st_ino
+    assert not settings.with_name("settings.json.backup.457").exists()
+
+
+@pytest.mark.parametrize("contents", ["{broken", "[]"])
+def test_invalid_t3_settings_abort_before_linking(tmp_path: Path, contents: str) -> None:
+    home = tmp_path / "home"
+    settings = home / ".t3" / "userdata" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(contents)
+    with pytest.raises(LinkError, match="JSON"):
+        link_config(Path.cwd(), environ=environment(home), system="Linux")
+    assert settings.read_text() == contents
+    assert not (home / ".tmux.conf").is_symlink()

@@ -99,10 +99,10 @@ def _validate_file_entry(
             and visible == home / ".npmrc"
             and destination.resolve(strict=False).is_relative_to(home.resolve())
         )
-    elif source == "antigravity-config":
+    elif source in link_inventory.JSON_CONFIG_PATHS:
         valid_scope = (
             manifest.get("command") in {"link", "install"}
-            and visible == home / ".gemini" / "config" / "config.json"
+            and visible == home / link_inventory.JSON_CONFIG_PATHS[source]
             and destination.resolve(strict=False).is_relative_to(home.resolve())
         )
     elif source == "codex-template":
@@ -328,7 +328,7 @@ def _allowed_directories(
         *allowed_links,
         *shell_destinations,
         home / ".npmrc",
-        home / ".gemini" / "config" / "config.json",
+        *(home / path for path in link_inventory.JSON_CONFIG_PATHS.values()),
         home / ".local" / "bin",
         home / ".local" / "lib",
         codex_home / "config.toml",

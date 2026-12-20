@@ -9,17 +9,29 @@
 ./bootstrap.sh verify
 ```
 
-The default command runs `install`: profile, managed links, pinned Rust tools,
-then strict verification. It does not edit Bash or zsh startup files.
+Setup takes the per-user lock and inspects any interrupted operation. It
+builds a candidate with the locked inputs, checks its tools, switches a private
+profile, applies the managed links and verifies the result. A matching role,
+checkout, system, input fingerprint and store path let it skip the build.
+Configuration stays linked to this checkout.
 
-The profile step adds the checkout's element when it is absent and upgrades it
-otherwise, except that `install` skips `nix profile upgrade` when the checkout
-path, `flake.nix`, and `flake.lock` are unchanged since the last successful add
-or upgrade and the element still holds the recorded store paths, which must
-exist on disk. It then reports `Nix profile element is current: <name>`. The
-record is `${XDG_STATE_HOME:-~/.local/state}/dotfiles/nix-profile.json`; any
-doubt about it costs one ordinary upgrade. `./bootstrap.sh profile` always
-performs the upgrade; use it to force one.
+```bash
+./bootstrap.sh status
+./bootstrap.sh history
+./bootstrap.sh verify
+./bootstrap.sh rollback
+```
+
+Each successful build has a store root and receipt under
+`${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/generations`. The `current`
+link selects one. Rollback switches packages to the previous verified
+generation and checks the result. It preserves Git edits, lockfiles, other
+profile entries and local state. Installing again reconciles the checkout.
+
+Retry an interrupted install with `./bootstrap.sh install`. Setup can undo
+journaled changes when their identities still match. If a destination or backup
+changed, inspect `./bootstrap.sh recover` before proceeding. A failed upgrade
+returns failure even when the previous tools were restored.
 
 ### macOS without Nix
 
@@ -126,17 +138,8 @@ nix profile list --json    # profile identity and store outputs
 ./bootstrap.sh --run <command>  # run a command in the dev environment
 ```
 
-Make targets and `bootstrap.sh` enter the dev environment from a saved copy in
-`${XDG_CACHE_HOME:-~/.cache}/dotfiles/dev-env`, keyed by the checkout path and
-the contents of `flake.nix` and `flake.lock`. It is rebuilt when either file
-changes or its Nix profile is collected, and `nix develop` is used when it
-cannot be used. `DOTFILES_BOOTSTRAP_DEV_CACHE=0` skips it for one command. If
-it is suspected stale, delete that directory. Make's test recipes and CI's
-quality job use the flake's `checks` dev shell, which holds only what the tests
-and syntax checks need. `DOTFILES_DEV_SHELL=default make test-pre` uses the full
-shell. Each dev shell is saved separately. CI's native and Docker install jobs
-skip their install steps when a change touches none of the paths listed in
-`.github/actions/install-inputs/action.yml`.
+Only development commands enter the cached dev shell. Use
+`DOTFILES_BOOTSTRAP_DEV_CACHE=0` to bypass its cache. Setup uses Nix Python.
 
 A full `install` ends with an `Install took ...` line, and each journal
 operation records `duration_ms`; read these before guessing where time goes.
@@ -194,25 +197,10 @@ authorization:
 ./bootstrap.sh recover --apply --yes
 ```
 
-Each install step that finishes settles its journal entries: they move to
-`settled_entries` and recovery no longer reverses them. A later failure, or
-Ctrl-C, therefore ends the journal `failed` when nothing is left to undo, and
-rerunning `./bootstrap.sh` retries. The journal ends `recovery-needed`, and the
-next install is refused until `./bootstrap.sh recover` runs, only while a step
-is interrupted with changes still applied, such as links killed mid-batch. A
-killed process (not Ctrl-C) or an unexpected workflow error still leaves the
-journal pending even with nothing to undo; an authorized recovery apply then
-only acknowledges it. To remove links from an install that stopped later, run
-`./bootstrap.sh uninstall --dry-run`, then `uninstall` with authority; it keeps
-the backups install made but does not move them back.
-
-Recovery is intentionally conservative. If a current destination or backup no
-longer matches the journal, stop for manual intervention. Nix profile changes
-are not reversed automatically:
-
-```bash
-nix profile rollback
-```
+An authorized install reconciles interrupted generation installs under the
+mutation lock. Changed files, unknown origins and incompatible journals block
+automatic recovery. Inspect the conflict first. Manual recovery apply still
+requires approval. Use `./bootstrap.sh rollback` for an approved package rollback.
 
 An interrupted `agent-skills` command also has external state that recovery
 does not reverse automatically. Inspect it with `./bootstrap.sh agent-skills
@@ -278,19 +266,12 @@ an active timer, and a next execution time.
 
 ### Update Rust
 
-1. Review an official Rust release and choose an exact numeric patch version.
-2. Edit `rust-toolchain.toml`.
-3. Update Rust and verification tests.
-4. Run:
-
-   ```bash
-   ./bootstrap.sh rustup
-   ./bootstrap.sh verify
-   make test-pre
-   ```
-
-Never replace the explicit `rustup which --toolchain <pin> rust-analyzer`
-contract with a global default or ambient lookup.
+The workstation gets Rust, Cargo, Clippy, rustfmt and rust-analyzer from
+locked nixpkgs. Explicit toolchain files, `+toolchain` arguments and
+`RUSTUP_TOOLCHAIN` select rustup. The repository's own
+`rust-toolchain.toml` remains an explicit project override. Use
+`./bootstrap.sh rustup` only to prepare that project toolchain. Servers do
+not require Rust.
 
 ### Update Python or uv
 

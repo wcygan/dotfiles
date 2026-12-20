@@ -23,7 +23,7 @@ def classify(path, status):
         return FULL
     if path == "README.md" or path.startswith("docs/"):
         return {"docs"}
-    if path in {"flake.nix", "flake.lock"}:
+    if path in {"flake.nix", "flake.lock"} or path.startswith("nix/"):
         return SETUP | {"evaluation", "config"}
     if path.startswith("src/dotfiles_setup/") or path in {
         "bootstrap.sh",

@@ -4,9 +4,19 @@
 # Keep wrappers tiny; prefer functions for nontrivial logic.
 
 # ——— Aliases -> define callable functions ———
+# Register literal command prefixes directly. Fish's alias helper parses
+# a new script per alias. Keep it for pipelines and delayed expansions.
+function __dotfiles_prefix --argument-names name
+    set -l prefix $argv[2..]
+    set -l body (string join ' ' -- $prefix)
+    function $name --wraps "$body" --description "alias $name=$body" --inherit-variable prefix
+        $prefix $argv
+    end
+end
+
 function __maybe_alias --argument-names name target
-    if type -q $target
-        alias $name="$target"
+    if command -q $target
+        __dotfiles_prefix $name $target
     end
 end
 
@@ -30,7 +40,7 @@ __maybe_alias top btop      # top -> btop (better monitoring)
 __maybe_alias htop btop     # htop -> btop (even better)
 
 # Decorated examples using functions (more robust than raw alias)
-if type -q eza
+if command -q eza
     functions -q la; or function la --wraps='eza -la' --description 'list all'
         eza -la $argv
     end
@@ -38,7 +48,7 @@ end
 
 # ——— Interactive abbreviations ———
 # Use for long flaggy commands; expands on SPACE/TAB in interactive shells.
-if type -q kubectl
+if command -q kubectl
     abbr -a kctx 'kubectl config use-context'
     abbr -a kp 'kubectl get pods'
     abbr -a kn 'kubectl get nodes'
@@ -55,7 +65,7 @@ abbr -a gc 'git commit'
 abbr -a br 'broot'
 
 # Cargo (Rust package manager)
-if type -q cargo
+if command -q cargo
     abbr -a cgc 'cargo check'
     abbr -a cgr 'cargo run'
     abbr -a cgb 'cargo build'
@@ -75,32 +85,36 @@ end
 set -q EDITOR; or set -gx EDITOR nvim
 
 # Initialize zoxide if available and replace cd
-if type -q zoxide
-    zoxide init fish | source
+if command -q zoxide
+    if test -f "$__dotfiles_hooks/zoxide.fish"; and not set -q _ZO_ECHO; and not set -q _ZO_RESOLVE_SYMLINKS
+        source "$__dotfiles_hooks/zoxide.fish"
+    else
+        zoxide init fish | source
+    end
     # Replace cd with zoxide's z function
     alias cd="z"
 end
 
 # User-specific aliases
-alias c clear
+__dotfiles_prefix c clear
 alias dev 'cd ~/Development/'
-alias lg lazygit
-alias ldc lazydocker
-alias py python3
-alias p 'prime-agent --provider openai-codex --model openai-codex/gpt-6-luna --thinking high'
+__dotfiles_prefix lg lazygit
+__dotfiles_prefix ldc lazydocker
+__dotfiles_prefix py python3
+__dotfiles_prefix p prime-agent --provider openai-codex --model openai-codex/gpt-6-luna --thinking high
 # Keep terminal sessions independent of the app's shared server feature settings.
-alias lfgc 'codex --no-daemon --dangerously-bypass-approvals-and-sandbox'
-alias lfg 'claude --dangerously-skip-permissions'
-alias lfgt 'claude --dangerously-skip-permissions --tmux --worktree'
-alias lfga 'agy --dangerously-skip-permissions'
+__dotfiles_prefix lfgc codex --no-daemon --dangerously-bypass-approvals-and-sandbox
+__dotfiles_prefix lfg claude --dangerously-skip-permissions
+__dotfiles_prefix lfgt claude --dangerously-skip-permissions --tmux --worktree
+__dotfiles_prefix lfga agy --dangerously-skip-permissions
 alias reload 'exec fish -l'
 
 # Keep the Mac awake while a command runs (macOS only).
-if type -q caffeinate
-    alias caf 'caffeinate -i'
+if command -q caffeinate
+    __dotfiles_prefix caf caffeinate -i
 end
 
-if type -q lsof
+if command -q lsof
     functions -q murder; or function murder --description 'Kill all processes bound to a TCP port'
         if test (count $argv) -eq 0
             echo "Usage: murder <port>" >&2
@@ -120,34 +134,34 @@ end
 
 # Computers
 alias t 'ssh wcygan@betty -t "zellij attach main || zellij -s main"'
-alias m1 'ssh wcygan@betty'
+__dotfiles_prefix m1 ssh wcygan@betty
 alias zt 'ssh wcygan@betty -t "zellij attach main || zellij -s main"'
 alias zd 'ssh wcygan@betty -t "zellij attach dev || zellij -s dev --layout dev"'
-alias ts 'tailscale status'
-alias td 'talosctl dashboard'
+__dotfiles_prefix ts tailscale status
+__dotfiles_prefix td talosctl dashboard
 
 # Git stuff
-alias gaa 'git add .'
+__dotfiles_prefix gaa git add .
 alias gbddd 'git branch | grep -v "main" | xargs git branch -d'
-alias gsw 'git switch -c'
+__dotfiles_prefix gsw git switch -c
 alias gpu 'eval git push -u origin $(git rev-parse --abbrev-ref HEAD)'
-alias gds 'git diff --stat'
-alias gca 'git commit --amend --no-edit'
-alias grco 'git rebase --continue'
-alias gpr 'git pull --rebase'
+__dotfiles_prefix gds git diff --stat
+__dotfiles_prefix gca git commit --amend --no-edit
+__dotfiles_prefix grco git rebase --continue
+__dotfiles_prefix gpr git pull --rebase
 
 # General
-alias nv 'nvim'
-alias vim 'nvim'
-alias vi 'nvim'
+__dotfiles_prefix nv nvim
+__dotfiles_prefix vim nvim
+__dotfiles_prefix vi nvim
 
 # Zellij (when using locally)
-if type -q zellij
-    alias zj 'zellij'
-    alias zja 'zellij attach'
-    alias zjl 'zellij list-sessions'
-    alias zjk 'zellij kill-session'
-    alias zjka 'zellij kill-all-sessions'
+if command -q zellij
+    __dotfiles_prefix zj zellij
+    __dotfiles_prefix zja zellij attach
+    __dotfiles_prefix zjl zellij list-sessions
+    __dotfiles_prefix zjk zellij kill-session
+    __dotfiles_prefix zjka zellij kill-all-sessions
     abbr -a zjs 'zellij -s'
     abbr -a zjd 'zellij delete-session'
 end
@@ -160,3 +174,5 @@ alias map "xargs -n1"
 # Projects
 alias dotfiles 'zed $HOME/Development/dotfiles'
 alias n 'zed $HOME/Development/notes'
+
+functions -e __maybe_alias __dotfiles_prefix

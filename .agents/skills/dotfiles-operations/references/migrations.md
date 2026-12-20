@@ -4,6 +4,25 @@ Read this reference before changing compatibility guarantees, restoring retired
 behavior, or replacing a setup boundary. Add an entry when a breaking change is
 intentional, alongside focused migration tests.
 
+## Low-memory Linux hosts
+
+A first install now prefers `minimal` on Linux and WSL with at most 2 GiB of
+RAM or a matching cgroup memory limit. This takes precedence over desktop
+detection. Existing verified roles persist. Preview with `./bootstrap.sh plan`
+and use `install --role minimal` to switch deliberately. If an interrupted
+install has a pending journal, inspect `./bootstrap.sh recover` before changing
+roles or inputs. A build interrupted before activation may have no journal.
+
+## Role generations
+
+`install` now builds the selected role into a private profile and preserves
+existing user-profile entries. Preview with `./bootstrap.sh plan`. Fish prefers
+the current generation. Use `./bootstrap.sh history` and `./bootstrap.sh rollback`
+for package rollback. Existing login shells remain unchanged unless requested.
+Workstation Rust follows the Nix lock. The legacy rustup command remains for
+explicit project overrides. An authorized install can safely reconcile its own
+journal. Earlier journals still require inspection and manual authorization.
+
 ## 2026-12-03 — Adopt Nixpkgs 26.11 and retire Intel Mac support
 
 The stable package input now follows `nixos-26.11`. The flake supports Apple
@@ -207,8 +226,8 @@ skills remain untouched unless the existing explicit reset mode is requested.
 
 ## 2026-10-14 — Reconcile catalog retirements and support explicit reset
 
-The provider archived its 116-skill catalog and retained `uv-python`, `just`,
-and `design-loop`. Updating the pin is insufficient because GitHub CLI does not
+The provider reduced its catalog from 116 skills to three. Updating the pin
+is insufficient because GitHub CLI does not
 remove retired local skills. `agent-skills --check` now rejects stale copies
 owned by the pinned provider. Authorized `agent-skills --prune` archives those
 copies before completing verification; skills from other sources remain intact.

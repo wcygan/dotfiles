@@ -53,7 +53,7 @@ independently.
 
 - Make targets `test-pre`, `test-local`, `test-shell`, `test-syntax`, `test-eval`,
   `test-docker`, `test-linux`, `test-macos`, and `docs-build`.
-- `./bootstrap.sh` commands `doctor`, `verify`, `recover` without `--apply`,
+- `./bootstrap.sh` commands `plan`, `status`, `history`, `doctor`, `verify`, `recover` without `--apply`,
   and `agent-skills --check`.
 
 Get explicit approval before any of the following actions. Approval covers
@@ -65,8 +65,12 @@ when available.
 - Changing any lockfile. Only explicit updates may change `flake.lock`,
   `uv.lock`, `rust-toolchain.toml`, or `agent-skills.lock.toml`.
 - Running `./bootstrap.sh` with `install`, `profile`, `link`, `rustup`, `uninstall`,
-  `shell-handoff`, `git-user`, `nightly-schedule`, `recover --apply`, or
+  `shell-handoff`, `rollback`, `git-user`, `nightly-schedule`, `recover --apply`, or
   `agent-skills` without `--check`. Pruning and full resets need explicit approval.
+
+An approved install may reconcile its own interrupted generation and restore
+verified state when the journal and live identities agree. Stop on conflicts.
+Manual recovery apply still needs explicit approval.
 
 In the sibling provider, approval for `just install` covers installing the
 catalog, updating the pin, and committing and pushing both repositories.

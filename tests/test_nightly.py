@@ -194,7 +194,7 @@ def test_outside_window_does_not_start_nix(
     assert capsys.readouterr().out == ("Skipped: outside the 03:00–04:00 local update window.\n")
 
 
-@pytest.mark.parametrize("nix_output", ["determinate", "upstream", "legacy"])
+@pytest.mark.parametrize("nix_output", ["determinate", "upstream", "legacy", "generation"])
 @pytest.mark.parametrize("fail_verify", [False, True])
 def test_candidate_application_and_verification_rollback(
     tmp_path: Path,
@@ -253,6 +253,24 @@ def test_candidate_application_and_verification_rollback(
     installed = [before]
     monkeypatch.setattr(nightly, "list_profile_elements", lambda: tuple(installed))
     calls = []
+    if nix_output == "generation":
+        import os
+
+        from dotfiles_setup import generations
+
+        store = tmp_path / "store"
+        (store / "bin").mkdir(parents=True)
+        (store / "bin/git").symlink_to("/usr/bin/true")
+        monkeypatch.setattr(generations, "STORE", tmp_path)
+        monkeypatch.setattr(generations, "check_tools", lambda *_: None)
+        profiles = generations.Generations(repo, os.environ)
+
+        def fake_build(args, cwd):
+            Path(args[-2]).symlink_to(store)
+
+        initial = profiles.build("server", "test", run=fake_build)
+        profiles.activate(initial)
+        profiles.finish(initial)
 
     class CandidateCommands:
         end = time.time() + 3600
@@ -282,6 +300,10 @@ def test_candidate_application_and_verification_rollback(
                     candidate["nodes"]["nixpkgs"]["original"]
                     == original["nodes"]["nixpkgs"]["original"]
                 )
+            elif "build" in args:
+                assert nix_output == "generation"
+                assert args[-1] == ".#server" and cwd != repo
+                fake_build(args, cwd)
             elif "upgrade" in args:
                 installed[:] = [after]
             elif args[0] == "./bootstrap.sh" and fail_verify:
@@ -298,12 +320,19 @@ def test_candidate_application_and_verification_rollback(
             nightly.update(repo, journal, CandidateCommands(), state)
         assert json.loads(lock.read_text()) == original
         assert installed == [before]
+        if nix_output == "generation":
+            assert profiles.active() == initial and not profiles.pending.exists()
         assert not journal.pending_entries
         assert nightly.checkout_allowed(repo, state)
     else:
         nightly.update(repo, journal, CandidateCommands(), state)
         assert json.loads(lock.read_text())["nodes"]["nixpkgs"]["locked"] == revision(2)
-        assert installed == [after]
+        if nix_output == "generation":
+            assert profiles.active() != initial
+            assert profiles.matches("server")
+            assert profiles.record(profiles.active())["verified"]
+        else:
+            assert installed == [after]
         assert nightly.checkout_allowed(repo, state)
         assert state["backups"]
     assert any(args[0] == "make" for args in calls)
@@ -653,3 +682,20 @@ def test_failed_run_records_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     payload = json.loads((state_dir / "last-run.json").read_text())
     assert payload["result"] == "failed"
     assert payload["reason"] == "verification failed"
+
+
+def test_minimal_stops_validation_under_pressure_but_allows_cleanup(tmp_path, monkeypatch):
+    commands = nightly.Commands(time.time() + 120, tmp_path / "log")
+    commands.constrained = True
+    phases = []
+
+    def check(phase):
+        phases.append(phase)
+        if phase == "running":
+            raise nightly.NightlyError("low memory")
+
+    monkeypatch.setattr(commands, "check_memory", check)
+    with pytest.raises(nightly.NightlyError, match="low memory"):
+        commands.run([sys.executable, "-c", "import time; time.sleep(10)"], tmp_path)
+    commands.run(["true"], tmp_path, cleanup=True)
+    assert phases == ["start", "running"]

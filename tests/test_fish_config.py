@@ -65,9 +65,10 @@ def test_flake_declares_fish_node_and_default_package_shell() -> None:
     flake = read_repo_file("flake.nix")
 
     for package in ("fish", "nodejs"):
-        assert re.search(rf"^\s+{package}\s*$", flake, re.MULTILINE)
+        assert re.search(rf"\b{package}\b", flake)
 
-    assert "self.packages.${pkgs.stdenv.hostPlatform.system}.default" in flake
+    assert "default = workstation;" in flake
+    assert "default = self.devShells.${pkgs.stdenv.hostPlatform.system}.checks" in flake
 
 
 def test_required_fish_config_files_exist() -> None:
@@ -130,21 +131,32 @@ def test_linker_and_codex_templates_are_wired() -> None:
     assert "command qmd" in qmd
 
 
-def test_fish_path_priorities_and_nix_defaults_are_preserved() -> None:
+@pytest.mark.parametrize("active", [True, False])
+def test_fish_path_priorities_and_nix_defaults_are_preserved(tmp_path: Path, active: bool) -> None:
     nix_config = read_repo_file("config/fish/conf.d/10-nix.fish")
     repair_function = read_repo_file("config/fish/functions/fix-paths.fish")
 
-    for path in (
-        "$HOME/.nix-profile/bin",
-        "/nix/var/nix/profiles/default/bin",
-        "$HOME/.tiup/bin",
-    ):
-        assert f"fish_add_path --path --move --prepend {path}" in nix_config
+    home = tmp_path / "home with spaces"
+    paths = [home / folder / "bin" for folder in (
+        ".nix-profile", "go", ".cargo", ".tiup", ".", ".local", ".bun",
+    )]
+    if active:
+        paths.insert(0, home / "state/dotfiles/current/bin")
+    for path in paths:
+        path.mkdir(parents=True)
+    result = subprocess.check_output(
+        ["fish", "--no-config", "-c",
+         r'source $argv[1]; source $argv[1]; string join \n $PATH',
+         str(FISH_ROOT / "conf.d/10-nix.fish")],
+        env=dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(home / "state"),
+                 __ETC_PROFILE_NIX_SOURCED="1", PATH=f"{paths[-1]}:{os.environ['PATH']}"),
+        text=True,
+    )
+    assert [Path(line) for line in result.splitlines() if Path(line) in paths] == paths
 
     assert "test -d $HOME/.tiup/bin; and set new_path $HOME/.tiup/bin $new_path" in repair_function
     assert "experimental-features = nix-command flakes" in nix_config
 
-    assert nix_config.index("$HOME/.bun/bin") < nix_config.index("$HOME/.local/bin")
     assert repair_function.index("$HOME/.bun/bin") < repair_function.index("$HOME/.local/bin")
 
 
@@ -243,10 +255,14 @@ def test_nix_daemon_import_handles_newlines_empty_values_and_shell_state(tmp_pat
     config.write_text(
         (FISH_ROOT / "conf.d/10-nix.fish")
         .read_text()
+        .replace(
+            "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.fish", str(tmp_path / "missing")
+        )
         .replace("/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh", str(daemon))
     )
     env = os.environ.copy()
     env["HOME"] = str(tmp_path)
+    env.pop("__ETC_PROFILE_NIX_SOURCED", None)
     env.pop("NIX_TEST_EMPTY", None)
     env.pop("NIX_TEST_VALUE", None)
     result = subprocess.run(
@@ -267,6 +283,12 @@ def test_nix_daemon_import_handles_newlines_empty_values_and_shell_state(tmp_pat
         check=True,
     )
     assert result.stdout == "a=b\nc"
+    # A parent shell already initialized Nix. Do not source the daemon twice.
+    env["__ETC_PROFILE_NIX_SOURCED"] = "1"
+    subprocess.run(
+        ["fish", "--no-config", "-c", "source $argv[1]; not set -q NIX_TEST_VALUE", str(config)],
+        env=env, check=True,
+    )
 
 
 @pytest.mark.parametrize("standard_brew", [False, True])
@@ -277,16 +299,15 @@ def test_homebrew_initialization_preserves_standard_and_custom_installs(
     (prefix / "bin").mkdir(parents=True)
     other_bin = tmp_path / "other-bin"
     other_bin.mkdir()
-    uname = other_bin / "uname"
-    uname.write_text("#!/bin/sh\nprintf 'Darwin\\n'\n")
-    uname.chmod(0o755)
     log = tmp_path / "brew.log"
     brew = (prefix / "bin" if standard_brew else other_bin) / "brew"
     brew.write_text(f"#!/bin/sh\nprintf called > '{log}'\nprintf 'export BREW_EXTRA=custom\\n'\n")
     brew.chmod(0o755)
     config = tmp_path / "homebrew.fish"
     config.write_text(
-        (FISH_ROOT / "conf.d/05-homebrew.fish").read_text().replace("/opt/homebrew", str(prefix))
+        (FISH_ROOT / "conf.d/05-homebrew.fish").read_text()
+        .replace("/opt/homebrew", str(prefix))
+        .replace("/System/Library/CoreServices", str(tmp_path))
     )
     env = os.environ.copy()
     env["PATH"] = f"{other_bin}:{env['PATH']}"
@@ -425,3 +446,54 @@ def test_project_envrc_keeps_custom_direnvrc(tmp_path: Path) -> None:
         check=True,
     )
     assert result.stdout == "existing implementation\n"
+
+
+def test_native_nix_import_keeps_session_paths(tmp_path: Path) -> None:
+    daemon = tmp_path / "nix-daemon.fish"
+    daemon.write_text(
+        "set -gx NIX_PROFILES native\n"
+        "set -g fish_user_paths /daemon\n"
+        "set -gx PATH /daemon $PATH\n"
+    )
+    config = tmp_path / "nix.fish"
+    config.write_text(
+        (FISH_ROOT / "conf.d/10-nix.fish").read_text().replace(
+            "/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.fish", str(daemon)
+        )
+    )
+    subprocess.run(
+        ["fish", "--no-config", "-c",
+         "set -e __ETC_PROFILE_NIX_SOURCED; set -g fish_user_paths /original; "
+         "source $argv[1]; test \"$NIX_PROFILES\" = native; and "
+         "test \"$fish_user_paths\" = /original; and not contains /daemon $PATH", str(config)],
+        env=dict(os.environ, HOME=str(tmp_path)), check=True,
+    )
+
+
+def test_right_prompt_tracks_config_and_overrides(tmp_path: Path) -> None:
+    (tmp_path / "starship.fish").write_text("function fish_right_prompt; echo rendered; end\n")
+    config = tmp_path / "starship.toml"
+    config.write_text('format = "left"\n')
+    result = subprocess.check_output(
+        ["fish", "--no-config", "-i", "-c",
+         'set -e STARSHIP_CONFIG; set -e RIGHT_TRANSIENT; set -g __dotfiles_hooks $argv[1]; '
+         'source $argv[2]; echo first; fish_right_prompt; echo second; '
+         'echo right_format >> $argv[1]/starship.toml; fish_right_prompt; '
+         'echo third; echo left > $argv[1]/starship.toml; '
+         'set -gx STARSHIP_CONFIG custom; fish_right_prompt',
+         str(tmp_path), str(FISH_ROOT / "conf.d/30-starship.fish")],
+        env=dict(os.environ, HOME=str(tmp_path), XDG_CONFIG_HOME=str(tmp_path),
+                 TERM="xterm-256color"), text=True,
+    )
+    assert result.splitlines() == ["first", "second", "rendered", "third", "rendered"]
+
+
+def test_command_prefix_preserves_arguments(tmp_path: Path) -> None:
+    result = subprocess.check_output(
+        ["fish", "--no-config", "-c",
+         'source $argv[1]; function git; string join "|" -- $argv; end; '
+         'gsw "a b" "" "*"; abbr -q gco',
+         str(FISH_ROOT / "conf.d/40-aliases.fish")],
+        env=dict(os.environ, HOME=str(tmp_path)), text=True,
+    )
+    assert result.strip() == "switch|-c|a b||*"

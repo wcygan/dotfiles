@@ -302,8 +302,8 @@ def test_docker_heavy_layers_depend_only_on_locked_inputs() -> None:
         copies = [line for line in stages["prewarm"].splitlines() if line.startswith("COPY ")]
         assert copies == ["COPY --chown=tester:tester flake.nix flake.lock rust-toolchain.toml ./"]
         assert "bootstrap.sh" not in stages["prewarm"]
-        assert stages["prewarm"].count("--no-write-lock-file") == 2
-        assert "rustup toolchain install" in stages["prewarm"]
+        assert "--no-write-lock-file .#minimal .#server .#workstation .#setup" in stages["prewarm"]
+        assert "rustup toolchain install" not in stages["prewarm"]
 
 
 def test_docker_acceptance_proves_install_reinstall_and_the_installed_result() -> None:

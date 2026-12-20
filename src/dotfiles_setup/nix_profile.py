@@ -192,19 +192,17 @@ def profile_state(inventory: Sequence[ProfileElement], repo_root: Path) -> Profi
     return ProfileState.ABSENT
 
 
-def _flake_fingerprint(repo_root: Path) -> str | None:
-    """Identify the checkout and the two files that decide its default package.
+def _flake_fingerprint(repo_root: Path, *, origin: Path | None = None) -> str | None:
+    """Hash source names as well as bytes so renames invalidate the cache."""
 
-    flake.nix reads nothing else from the checkout, so with a complete
-    flake.lock these files fix the package's store path.
-    """
-
-    digest = hashlib.sha256(os.fsencode(repo_root.resolve()))
-    for name in ("flake.nix", "flake.lock"):
+    digest = hashlib.sha256(os.fsencode((origin or repo_root).resolve()))
+    for path in (repo_root / "flake.nix", repo_root / "flake.lock",
+                 *sorted((repo_root / "nix").rglob("*.nix"))):
         try:
-            content = (repo_root / name).read_bytes()
+            content = path.read_bytes()
         except OSError:
             return None
+        digest.update(os.fsencode(path.relative_to(repo_root)) + b"\0")
         digest.update(len(content).to_bytes(8, "big"))
         digest.update(content)
     return digest.hexdigest()

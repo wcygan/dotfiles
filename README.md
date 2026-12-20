@@ -10,20 +10,52 @@ cd dotfiles
 ./bootstrap.sh
 ```
 
-`bootstrap.sh` is the supported entry point. With Nix available, it enters the
-repository development shell and runs the locked Python CLI. It reuses a saved
-copy of that shell (see [Dev environment cache](#dev-environment-cache)) and
-otherwise runs:
+Bootstrap uses Nix Python 3.13 to run setup from this checkout. A full install
+waits for verification. Use `./bootstrap.sh plan` to preview the role and links.
 
-```bash
-nix develop --no-write-lock-file .#default --command uv run --locked python -m dotfiles_setup install
-```
+| Role | Automatic selection | Tools |
+| --- | --- | --- |
+| minimal | Linux or WSL with at most 2 GiB of memory, even with a desktop | Fish, Starship, direnv, zoxide, fzf, ripgrep, Git, Neovim, tmux, Python and uv |
+| workstation | Apple Silicon macOS, other WSL or Linux desktops | Core and infrastructure tools, Rust, Node, Zed and media tools |
+| server | Other headless Linux hosts | Fish, Git, Neovim, tmux, monitoring and infrastructure tools |
+| [embedded](#embedded-webos-shell) | Explicit remote operation only | Private Fish, Starship and ripgrep on ARM64 webOS |
 
-The default install adds this repository's Nix profile element, or upgrades it
-when the flake changed (see [Install Flow](#install-flow)), links the managed
-configuration, prepares Rust tooling, and verifies the result. Remove an inactive profile element for this checkout before you rerun
-the install. It does **not** edit Bash or zsh startup files. Opt in to that
-behavior only when wanted:
+First-time Linux detection uses the smaller of total RAM and any finite memory
+limit visible at the cgroup mount root. Free memory and swap do not affect the
+choice. If neither is available, setup uses the usual desktop and WSL checks.
+Conflicting desktop and server signals above the threshold require an explicit choice.
+
+Preview with `./bootstrap.sh plan --role minimal`. Run `./bootstrap.sh install --role minimal`
+to override a saved role. The other choices are `server` and `workstation`.
+A verified choice persists across SSH sessions, reinstalls and scheduled updates.
+Switching leaves the old user profile and other package managers intact.
+
+Minimal uses the stable Nix input and requests one job, one core and one
+substitution at a time. On Linux the initial setup runtime and minimal builds
+(including nightly builds) check memory before starting, after a dry run and
+every half second while working. The client warms missing cache paths from
+the plan one request at a time so the evaluator can exit before downloads.
+The daemon can still fetch dependencies concurrently and may ignore client
+settings. These checks cannot enforce a hard memory ceiling.
+
+The guard requires 256 MiB available RAM and 384 MiB available RAM plus free
+swap to start. During work it stops its child below 128 MiB RAM or 320 MiB
+combined. It allows about two seconds for a graceful stop before sending
+SIGKILL and bounds the final wait too. For a finite cgroup v1 or v2 limit at
+the mount root it counts inactive file cache as reclaimable and excludes
+host swap. If deferred, leave the
+current generation in place, check `./bootstrap.sh recover` and retry when
+idle. Cached packages can be reused. A busy host remains in its saved role.
+
+Bash shell handoff sets the current generation first on PATH for SSH commands
+before the usual noninteractive return in `~/.bashrc`. To repair just this path
+on a machine with an existing shell setup, run
+`./bootstrap.sh shell-handoff --ssh-path-only`. It backs up a changed Bash rc
+and leaves interactive behavior and other startup files alone. Check from a
+new connection with `ssh HOST 'command -v fish; command -v rg'`.
+
+Start Fish with `"${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/current/bin/fish" -l`.
+To start Fish from interactive Bash or zsh sessions, opt in during installation.
 
 ```bash
 ./bootstrap.sh install --shell-handoff
@@ -40,46 +72,106 @@ install instead:
 
 Full documentation available at: https://wcygan.github.io/dotfiles/
 
+## Embedded webOS shell
+
+Run these commands on a trusted Mac or Linux controller. Never run the
+workstation installer on a TV. The embedded role has its own subcommand so
+neither automatic detection nor nightly workstation updates can select it.
+
+```sh
+./bootstrap.sh embedded rehearse
+```
+
+Nix obtains the locked ARM64 Linux binaries and a native patchelf on the
+controller. The builder copies the ELF loader, libraries, terminal definition
+and two files from `config/embedded` into a deterministic archive. It uses
+cached target outputs when available. A cache miss needs a suitable builder.
+No TV connection is made. Docker needs ARM64 execution (native or emulated)
+and access to the pinned Alpine image. The rehearsal then runs without a
+network, with a read-only root, 256 MiB of memory and no swap. It exercises
+a damaged upload, retry, stale selector, broken upgrade, rollback and an
+interactive Fish command. Save the printed release ID.
+
+### Live procedure
+
+Only continue with approval and an awake, idle device. Use an existing root
+SSH alias with a verified host key. Keep a separate ordinary SSH session open.
+The first command reads state without running the installed tools.
+
+```sh
+./bootstrap.sh embedded inspect --host tv
+```
+
+Require Linux aarch64, hostname LGwebOSTV, a private root-owned destination
+at `/media/dotfiles` under a trusted writable `/media`, and the BusyBox utilities checked
+by the script. The LG developer directory is world-writable, so it cannot safely
+host a root shell. Confirm available memory and storage. Deployment requires at
+least 128 MiB available memory, space for the transfer and extraction plus
+64 MiB free. Memory and disk are checked again before extraction and before
+switching. Smoke tests have a 128 MiB per-process virtual memory limit.
+A retry with the same expected and requested release verifies the installed
+files without another upload. The TV may still lack executable
+mounts, compatible kernel features or the expected utility flags.
+
+Set `release` to the full ID from rehearsal. For an upgrade replace `none`
+with the exact active ID reported by inspection. A changed local payload
+requires another rehearsal. Review the checkout before use. Checksums detect
+corruption and do not authenticate untrusted code.
+
+```sh
+./bootstrap.sh embedded deploy --host tv --release "$release" --expect none --apply
+./bootstrap.sh embedded inspect --host tv
+./bootstrap.sh embedded shell --host tv
+```
+
+Check the TV prompt, run `echo hello | rg hello`, exit, and confirm ordinary
+SSH and TV playback are unaffected. The shell still has root privileges.
+The launcher uses private state and leaves firmware, boot, system shell and
+login files alone. No Nix, compiler or Python runs on the TV.
+
+### Recovery
+
+A single rename publishes the active and previous IDs together. The old
+session keeps its original tools. The first rollback disables the opt-in
+shell. Later rollbacks switch between retained releases.
+
+```sh
+./bootstrap.sh embedded rollback --host tv --expect "$release" --apply
+./bootstrap.sh embedded inspect --host tv
+```
+
+After a disconnect, inspect before retrying. A failed smoke test leaves the
+selector unchanged. A crash can leave a complete unselected release or a
+`/media/dotfiles/.lock` directory. Check its pid against the running
+process and confirm no writer remains before requesting approval to move that
+directory aside. Never clear a lock by age. There is no automatic pruning.
+An atomic rename does not guarantee persistence across sudden loss of power.
+
 ## Install Flow
 
-`./bootstrap.sh install` runs as journaled, reversible steps under one
-per-user lock. An interrupted step leaves a recovery manifest; `recover`
-finishes or reverses it. Install ends with one line that shows where the time
-went, for example `Install took 4.2s: startup 0.3s, profile 2.1s, links 0.4s,
-rustup 0.2s, verify 1.2s`. Each step's `duration_ms` is also recorded in the
-journal's `operations`. Skipped steps have no duration. `bootstrap.sh` exports
-`${EPOCHREALTIME:-$(date +%s.%N)}` as the start time; when that value is not a
-sub-second number (macOS Bash 3.2 with a `date` that lacks `%N`), the line
-omits the startup figure. The other commands that run as journaled mutations
-(`profile`, `rustup`, `link`, `shell-handoff`, `uninstall`, `git-user`,
-`agent-skills`, `nightly-schedule`) record `duration_ms` on their journal
-entry and print no timing line.
+Setup takes the per-user lock and inspects any interrupted operation. It
+builds a candidate with the locked inputs, checks its tools, switches a private
+profile, applies the managed links and verifies the result. A matching role,
+checkout, system, input fingerprint and store path let it skip the build.
+Configuration stays linked to this checkout.
 
-**Nix profile step.** `install` skips `nix profile upgrade` when the checkout
-path, `flake.nix`, and `flake.lock` are unchanged since the last successful add
-or upgrade and the profile element still holds the recorded store paths, which
-must exist on disk. It then reports `Nix profile element is current: <name>`.
-The record lives at `${XDG_STATE_HOME:-~/.local/state}/dotfiles/nix-profile.json`.
-`./bootstrap.sh profile` always performs the upgrade; use it to force one.
-
-```mermaid
-flowchart TD
-    A["./bootstrap.sh install"] --> B["Nix dev shell → locked Python CLI"]
-    B --> C["Per-user mutation lock<br/>(locking.py)"]
-    C --> D{"Interrupted<br/>operation pending?"}
-    D -- "yes" --> E["Refuse: run ./bootstrap.sh recover"]
-    D -- "no" --> F["Nix profile<br/>add, upgrade, or skip if current"]
-    F --> G["Link managed config<br/>(links.py)"]
-    G --> H["Plan → stage → journal →<br/>atomic no-replace apply<br/>(mutations.py)"]
-    H -- "any failure" --> I["Guarded rollback →<br/>recovery-needed manifest"]
-    H -- "ok" --> J["Rust tooling pin<br/>(rustup.py)"]
-    J --> K["Strict verify<br/>(verify.py)"]
-    I -.-> R["recover: journal replay<br/>or reverse rollback"]
-    E -.-> R
-    K --> L["PASS: install complete"]
-    J -- "fails or Ctrl-C" --> N["failed: finished steps kept;<br/>rerun ./bootstrap.sh"]
-    K -- "fails" --> N
+```bash
+./bootstrap.sh status
+./bootstrap.sh history
+./bootstrap.sh verify
+./bootstrap.sh rollback
 ```
+
+Each successful build has a store root and receipt under
+`${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/generations`. The `current`
+link selects one. Rollback switches packages to the previous verified
+generation and checks the result. It preserves Git edits, lockfiles, other
+profile entries and local state. Installing again reconciles the checkout.
+
+Retry an interrupted install with `./bootstrap.sh install`. Setup can undo
+journaled changes when their identities still match. If a destination or backup
+changed, inspect `./bootstrap.sh recover` before proceeding. A failed upgrade
+returns failure even when the previous tools were restored.
 
 ## What You Get
 
@@ -203,7 +295,7 @@ playwright-cli --help
 ### Zed
 
 Nix provides `zed` and `zeditor`. On macOS, launch the managed app with
-`zed` or `~/.nix-profile/Applications/Zed.app`. An existing Homebrew Zed
+`zed` or `${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/current/Applications/Zed.app`. An existing Homebrew Zed
 installation is retained; `command -v zed` shows which CLI takes precedence.
 
 ### Nightly Nix updates
@@ -365,27 +457,14 @@ without one.
 
 ### Dev environment cache
 
-`nix develop` costs about 3 seconds per entry even when nothing changed.
-`bootstrap.sh` therefore saves the `nix print-dev-env` result under
-`${XDG_CACHE_HOME:-~/.cache}/dotfiles/dev-env` and reuses it. On macOS this
-took `verify` from 3.4 s to 0.2 s.
-
-- The saved copy is keyed by the checkout path and the contents of `flake.nix`
-  and `flake.lock`. A change to either file rebuilds it and removes the older
-  copy. It is also rebuilt when its Nix profile has been garbage-collected.
-- If the saved environment cannot be built or used, `bootstrap.sh` runs
-  `nix develop` instead.
-- `DOTFILES_BOOTSTRAP_DEV_CACHE=0` skips the saved copy for one command.
-- `DOTFILES_DEV_SHELL=checks` enters the flake's `checks` dev shell, which holds
-  only what the test suite and syntax checks run. Each dev shell is saved
-  separately. Setup commands need the default shell.
-- If you suspect it is stale, delete the directory:
-  `rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/dev-env"`. The next
-  command rebuilds it.
+Only `./bootstrap.sh --run` and development targets need the development
+shell. Bootstrap caches it under `${XDG_CACHE_HOME:-~/.cache}/dotfiles/dev-env`
+by checkout, shell, platform and Nix inputs. Set `DOTFILES_BOOTSTRAP_DEV_CACHE=0`
+to bypass the cache. Setup uses a separate Python runtime.
 
 `doctor` is advisory: it reports the host and development-shell environment as
 `PASS` or `WARN` without treating not-yet-installed state as an acceptance
-failure. `verify` is strict and read-only. It requires an active Nix profile
+failure. `verify` is strict and read-only. It requires an active generation or legacy profile
 element sourced from this exact checkout, required binaries in that element's
 store output, Python 3.13, every managed link at its platform-specific
 destination, and a regular machine-local Codex `config.toml`. A full `install`
@@ -415,12 +494,12 @@ contents, or file contents. Shell startup-file and `.npmrc` symlink referents
 must remain inside `HOME`; setup refuses external referents with manual
 guidance instead of modifying an unexpected file.
 
-Rust is pinned in `rust-toolchain.toml` to the exact
-[1.97.1 corrective release](https://blog.rust-lang.org/2026/07/16/Rust-1.97.1/),
-including rust-analyzer. `./bootstrap.sh rustup` installs and resolves that
-toolchain explicitly and never changes the global rustup default. Update the
-pin intentionally after reviewing an official Rust release, then rerun the
-Rust and strict-verification tests.
+The workstation gets Rust, Cargo, Clippy, rustfmt and rust-analyzer from
+locked nixpkgs. Explicit toolchain files, `+toolchain` arguments and
+`RUSTUP_TOOLCHAIN` select rustup. The repository's own
+`rust-toolchain.toml` remains an explicit project override. Use
+`./bootstrap.sh rustup` only to prepare that project toolchain. Servers do
+not require Rust.
 
 Committed CI and local Docker acceptance use full GitHub Action SHAs and
 multi-platform image manifest digests, so pull requests test exactly the
@@ -464,12 +543,21 @@ inside the Nix development environment with `uv run --locked python -m
 dotfiles_setup <command>`; normally, prefer `bootstrap.sh` so the Nix boundary
 is applied consistently.
 
-To roll back a package change, use `nix profile rollback`. Configuration links
+To roll back a package change, use `./bootstrap.sh rollback`. Configuration links
 are safe to rerun and pre-existing files are kept as timestamped backups. The
 annotated `pre-transactional-setup-recovery` tag is the rollback point before
 the transactional setup boundary. Keep a known-good Git tag before any later
 configuration migration so the repository state itself is also easy to
 restore.
+
+## Speed checks
+
+Run `python3 tests/benchmark_setup.py --role workstation` or use `--role server` or `--role minimal`
+for a disposable home. The first install can reuse the machine's Nix store.
+The runner reports median and p95 across 20 warm samples and checks that
+reruns keep the same generation. Pass `--budgets file.json` to enforce local
+p95 limits in milliseconds. For example, a budget file can contain
+`{"Darwin-arm64-workstation":{"fish":75,"install":500}}`. Calibrate per runner.
 
 ## Quick Reference
 

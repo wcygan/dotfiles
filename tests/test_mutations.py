@@ -1120,7 +1120,7 @@ def test_verified_removal_tracks_a_quarantine_before_sync_failure(
 ) -> None:
     parent = tmp_path / "skills"
     parent.mkdir()
-    skill = parent / "animate"
+    skill = parent / "alpha"
     skill.mkdir()
     skill.joinpath("SKILL.md").write_text("validated\n")
     descriptor = os.open(skill, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
@@ -1154,7 +1154,7 @@ def test_verified_removal_tracks_a_quarantine_before_sync_failure(
 
     assert failure.value.restored
     assert skill.joinpath("SKILL.md").read_text() == "validated\n"
-    assert not tuple(parent.glob(".animate.dotfiles-cleanup.*"))
+    assert not tuple(parent.glob(".alpha.dotfiles-cleanup.*"))
 
 
 def test_verified_removal_retains_a_file_changed_after_validation(
@@ -1162,7 +1162,7 @@ def test_verified_removal_retains_a_file_changed_after_validation(
 ) -> None:
     parent = tmp_path / "skills"
     parent.mkdir()
-    skill = parent / "animate"
+    skill = parent / "alpha"
     skill.mkdir()
     skill.joinpath("SKILL.md").write_text("validated\n")
     descriptor = os.open(skill, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
@@ -1229,7 +1229,7 @@ def test_verified_removal_reports_every_failed_restore_and_retained_path(
 ) -> None:
     parent = tmp_path / "skills"
     parent.mkdir()
-    skills = (parent / "animate", parent / "audit")
+    skills = (parent / "alpha", parent / "audit")
     verified: list[mutations_module.VerifiedDirectory] = []
     for skill in skills:
         skill.mkdir()
@@ -1286,7 +1286,7 @@ def test_verified_removal_reports_every_failed_restore_and_retained_path(
 def test_verified_removal_retains_the_complete_quarantine(tmp_path: Path) -> None:
     parent = tmp_path / "skills"
     parent.mkdir()
-    skill = parent / "animate"
+    skill = parent / "alpha"
     skill.mkdir()
     skill.joinpath("SKILL.md").write_text("validated\n")
     descriptor = os.open(skill, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))

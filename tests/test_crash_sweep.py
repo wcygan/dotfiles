@@ -379,7 +379,9 @@ def test_recovery_restores_home_after_a_crash_before_every_shell_handoff_step(
     def handed_off(values: Environment) -> None:
         home = Path(values["HOME"])
         assert hand_off(values, None) == ()
-        assert (home / ".bashrc").read_text().startswith("alias ll='ls -l'\n")
+        bashrc = (home / ".bashrc").read_text()
+        assert bashrc.startswith("# BEGIN DOTFILES:SSH_PATH\n")
+        assert "# END DOTFILES:SSH_PATH\nalias ll='ls -l'\n" in bashrc
         assert ". ~/.old-bashrc" not in (home / ".bash_profile").read_text()
         assert "DOTFILES:EXEC_FISH" in (home / ".zshrc").read_text()
         assert (home / ".zshenv").is_symlink()

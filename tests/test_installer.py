@@ -575,7 +575,7 @@ def test_install_cli_forwards_optional_shell_handoff(
     monkeypatch.setattr(cli, "run_install", install)
 
     assert cli.main(["install", "--shell-handoff"]) == 0
-    assert captured == {"repo_root": cli.REPO_ROOT, "shell_handoff": True}
+    assert captured == {"repo_root": cli.REPO_ROOT, "role": "auto", "shell_handoff": True}
 
 
 def test_profile_failure_records_skipped_remembered_schedule(

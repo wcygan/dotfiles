@@ -33,6 +33,7 @@ def bootstrap_environment(command_bin: Path, tmp_path: Path) -> dict[str, str]:
     }
     return {
         **inherited,
+        "XDG_STATE_HOME": str(tmp_path / "state"),
         "HOME": str(tmp_path / "home"),
         "XDG_CACHE_HOME": str(tmp_path / "cache"),
         "PATH": f"{command_bin}:/usr/bin:/bin",
@@ -60,21 +61,13 @@ def run_bootstrap(
 def test_existing_nix_executes_locked_install(command_bin: Path, tmp_path: Path) -> None:
     write_executable(command_bin / "nix", 'printf "%s\\n" "$@" > "$BOOTSTRAP_CAPTURE"')
 
+    fake_runtime(command_bin, tmp_path)
     result = run_bootstrap(command_bin, tmp_path)
 
     assert result.returncode == 0
     captured = (tmp_path / "capture").read_text().splitlines()
     assert captured == [
-        "--extra-experimental-features",
-        "nix-command flakes",
-        "develop",
-        "--no-write-lock-file",
-        ".#default",
-        "--command",
-        "uv",
-        "run",
-        "--locked",
-        "python",
+        "-B", "-P", "-S",
         "-m",
         "dotfiles_setup",
         "install",
@@ -89,6 +82,7 @@ def test_start_time_is_exported_with_a_sub_second_clock(
         command_bin / "nix",
         'printf "%s\n" "$DOTFILES_BOOTSTRAP_STARTED_AT" > "$BOOTSTRAP_CAPTURE"',
     )
+    fake_runtime(command_bin, tmp_path)
     before = time.time()
 
     result = run_bootstrap(command_bin, tmp_path, "verify")
@@ -112,7 +106,7 @@ def test_locked_flake_failure_stops_before_python(command_bin: Path, tmp_path: P
     assert result.returncode == 1
     assert "committed lock cannot satisfy flake" in result.stderr
     captured = (tmp_path / "capture").read_text().splitlines()
-    assert "--no-write-lock-file" in captured
+    assert "--no-update-lock-file" in captured
 
 
 def test_macos_missing_nix_opens_package_installer(command_bin: Path, tmp_path: Path) -> None:
@@ -158,9 +152,16 @@ def test_unsupported_operating_system_is_rejected(command_bin: Path, tmp_path: P
     assert "Unsupported operating system: FreeBSD" in result.stderr
 
 
+def fake_runtime(command_bin: Path, tmp_path: Path) -> None:
+    binary = tmp_path / "home/.nix-profile/bin/python3.13"
+    binary.parent.mkdir(parents=True)
+    shutil.copy2(command_bin / "nix", binary)
+
+
 def test_commands_are_forwarded_without_shell_dispatch(command_bin: Path, tmp_path: Path) -> None:
     write_executable(command_bin / "nix", 'printf "%s\\n" "$@" > "$BOOTSTRAP_CAPTURE"')
 
+    fake_runtime(command_bin, tmp_path)
     result = run_bootstrap(command_bin, tmp_path, "unknown-command")
 
     assert result.returncode == 0
@@ -171,6 +172,7 @@ def test_commands_are_forwarded_without_shell_dispatch(command_bin: Path, tmp_pa
 def test_command_options_are_forwarded_to_python(command_bin: Path, tmp_path: Path) -> None:
     write_executable(command_bin / "nix", 'printf "%s\\n" "$@" > "$BOOTSTRAP_CAPTURE"')
 
+    fake_runtime(command_bin, tmp_path)
     result = run_bootstrap(command_bin, tmp_path, "uninstall", "--yes")
 
     assert result.returncode == 0
@@ -181,6 +183,7 @@ def test_command_options_are_forwarded_to_python(command_bin: Path, tmp_path: Pa
 def test_leading_bootstrap_options_are_not_forwarded(command_bin: Path, tmp_path: Path) -> None:
     write_executable(command_bin / "nix", 'printf "%s\\n" "$@" > "$BOOTSTRAP_CAPTURE"')
 
+    fake_runtime(command_bin, tmp_path)
     result = run_bootstrap(command_bin, tmp_path, "--install-nix", "--yes", "verify")
 
     assert result.returncode == 0
@@ -193,6 +196,7 @@ def test_leading_bootstrap_options_are_not_forwarded(command_bin: Path, tmp_path
 def test_double_dash_forwards_remaining_arguments(command_bin: Path, tmp_path: Path) -> None:
     write_executable(command_bin / "nix", 'printf "%s\\n" "$@" > "$BOOTSTRAP_CAPTURE"')
 
+    fake_runtime(command_bin, tmp_path)
     result = run_bootstrap(command_bin, tmp_path, "--", "--install-nix", "--yes")
 
     assert result.returncode == 0
@@ -209,6 +213,7 @@ def test_python_cli_runs_from_repo_without_virtual_environment(
         '> "$BOOTSTRAP_CAPTURE"',
     )
 
+    fake_runtime(command_bin, tmp_path)
     result = run_bootstrap(command_bin, tmp_path, "verify")
 
     assert result.returncode == 0
@@ -260,7 +265,9 @@ def run_checkout(
     command_bin: Path,
     tmp_path: Path,
     *,
-    arguments: tuple[str, ...] = ("verify",),
+    arguments: tuple[str, ...] = (
+        "--run", "uv", "run", "--locked", "python", "-m", "dotfiles_setup", "verify"
+    ),
     **overrides: str,
 ) -> list[str]:
     """Run the checkout's bootstrap and return the Nix commands run so far."""
@@ -316,6 +323,15 @@ def test_changed_flake_input_rebuilds_the_dev_environment(
 
     assert len(run_checkout(checkout, command_bin, tmp_path)) == 2
     assert len(list((tmp_path / "cache" / "dotfiles" / "dev-env").glob("*/default/*"))) == 1
+
+
+def test_nested_nix_change_invalidates_cache(checkout, command_bin, tmp_path):
+    module = checkout / "nix" / "roles" / "core.nix"
+    module.parent.mkdir(parents=True)
+    module.write_text("version 1")
+    assert len(run_checkout(checkout, command_bin, tmp_path)) == 1
+    module.write_text("version 2")
+    assert len(run_checkout(checkout, command_bin, tmp_path)) == 2
 
 
 def test_each_checkout_keeps_its_own_dev_environment(

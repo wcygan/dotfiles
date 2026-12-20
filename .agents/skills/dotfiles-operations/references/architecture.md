@@ -7,7 +7,7 @@ repository-owned configuration through managed links. It intentionally does not
 use Home Manager. The key invariants are:
 
 - one root setup entry point: `bootstrap.sh`;
-- locked Python orchestration inside the Nix development shell;
+- Nix Python setup independent of the development shell;
 - package definitions in `flake.nix` and configurations in `config/**`;
 - exact, read-only post-install verification;
 - serialized, journaled, recoverable mutations;
@@ -23,14 +23,14 @@ user / Make target
 bootstrap.sh
   - establishes the Nix boundary
   - handles explicit Nix-install handoff
-  - enters the dev environment without rewriting flake.lock: a saved
-    `nix print-dev-env` result under ${XDG_CACHE_HOME:-~/.cache}/dotfiles/dev-env
-    (keyed by checkout path, flake.nix, and flake.lock), else nix develop
-  - `--run <command>` runs any command there; Make targets use it
+  - reserves the cached development shell for --run
+  - launches the checkout with the current, legacy or standalone Nix Python
         |
         v
-uv run --locked python -m dotfiles_setup <command>
+python3 -B -P -S -m dotfiles_setup <command>
         |
+        +--> generations.py: role, store root, receipt, switch and restoration
+
         +--> cli.py: parsing and command routing
         +--> installer.py: mutation lock, journal, workflow boundaries, and terminal states
         +--> nix_profile.py: exact checkout profile add/upgrade/inspection; skips an upgrade when the flake files and store paths match its `nix-profile.json` record
@@ -45,15 +45,29 @@ uv run --locked python -m dotfiles_setup <command>
         +--> locking.py / manifest.py / mutations.py / recovery.py: mutation safety
 ```
 
-The default install sequence is serial:
+Setup takes the per-user lock and inspects any interrupted operation. It
+builds a candidate with the locked inputs, checks its tools, switches a private
+profile, applies the managed links and verifies the result. A matching role,
+checkout, system, input fingerprint and store path let it skip the build.
+Configuration stays linked to this checkout.
 
-```text
-preflight/recovery check -> mutation lock -> profile (add, upgrade, or skip) -> links -> rustup
-    -> optional shell handoff -> strict verification -> journal completion
+```bash
+./bootstrap.sh status
+./bootstrap.sh history
+./bootstrap.sh verify
+./bootstrap.sh rollback
 ```
 
-A failed dependency produces explicit skipped operations, but strict
-verification still runs so the final report describes the actual host state.
+Each successful build has a store root and receipt under
+`${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/generations`. The `current`
+link selects one. Rollback switches packages to the previous verified
+generation and checks the result. It preserves Git edits, lockfiles, other
+profile entries and local state. Installing again reconciles the checkout.
+
+Retry an interrupted install with `./bootstrap.sh install`. Setup can undo
+journaled changes when their identities still match. If a destination or backup
+changed, inspect `./bootstrap.sh recover` before proceeding. A failed upgrade
+returns failure even when the previous tools were restored.
 
 ## Technology Stack
 
@@ -65,7 +79,7 @@ verification still runs so the final report describes the actual host state.
 | Python environment | uv locked environment | `pyproject.toml`, `uv.lock` |
 | Tests and lint | pytest and Ruff | `tests/**`, `pyproject.toml` |
 | Shell bridge | Bash bootstrap; Fish configuration | `bootstrap.sh`, `config/fish/**` |
-| Rust tools | rustup with exact numeric pin | `rust-toolchain.toml`, `rustup.py` |
+| Rust tools | Nix workstation tools and project rustup overrides | `rust-toolchain.toml`, `rustup.py` |
 | Configuration | repository files plus managed links | `config/**`, `links.py` |
 | Linux acceptance | Docker Buildx, Ubuntu, Fedora | `Dockerfile.*`, `tests/docker_matrix.py` |
 | Automation | GitHub Actions pinned to commit SHAs | `.github/workflows/**` |
@@ -160,11 +174,10 @@ missing.
 
 Strict verification checks:
 
-- an active user-profile element whose local origin resolves to this checkout;
+- an active generation or legacy user-profile element whose local origin resolves to this checkout;
 - required and representative executables in the matched profile store output;
 - Python 3.13 from that store output;
-- rust-analyzer resolved by the profile's rustup executable for the exact
-  numeric repository pin;
+- workstation Rust probes or the exact rustup pin on legacy profiles;
 - each platform-specific managed link resolves to its repository source;
 - `${CODEX_HOME:-$HOME/.codex}/config.toml` is a regular local file.
 

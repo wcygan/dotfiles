@@ -38,13 +38,13 @@ def test_registry_owns_catalog_discovery_command_and_parsing() -> None:
         calls.append(command)
         return _completed(
             command,
-            stdout=f"Using ref {COMMIT}\nanimate\tdescription\n"
-            "hill-climbing\tdescription\n",
+            stdout=f"Using ref {COMMIT}\nalpha\tdescription\n"
+            "beta-demo\tdescription\n",
         )
 
     registry = GitHubSkillRegistry("/opt/bin/gh", run=runner, environment={})
 
-    assert registry.discover(_lock()) == ("animate", "hill-climbing")
+    assert registry.discover(_lock()) == ("alpha", "beta-demo")
     assert calls == [
         [
             "/opt/bin/gh",
@@ -61,12 +61,12 @@ def test_registry_owns_shared_inventory_command_and_typed_parsing(tmp_path: Path
     destination = tmp_path / ".agents" / "skills"
     payload = [
         {
-            "skillName": "animate",
+            "skillName": "alpha",
             "sourceURL": "https://github.com/wcygan/agent-skills",
             "scope": "custom",
             "version": COMMIT,
             "pinned": True,
-            "path": str(destination / "animate"),
+            "path": str(destination / "alpha"),
         }
     ]
     calls: list[list[str]] = []
@@ -79,12 +79,12 @@ def test_registry_owns_shared_inventory_command_and_typed_parsing(tmp_path: Path
 
     assert registry.list_shared(destination) == (
         InstalledSkill(
-            name="animate",
+            name="alpha",
             source="https://github.com/wcygan/agent-skills",
             scope="custom",
             version=COMMIT,
             pinned=True,
-            path=destination / "animate",
+            path=destination / "alpha",
         ),
     )
     assert calls == [
@@ -159,7 +159,7 @@ def test_registry_owns_pinned_tree_command_and_typed_parsing() -> None:
         "truncated": False,
         "tree": [
             {
-                "path": "skills/animate/SKILL.md",
+                "path": "skills/alpha/SKILL.md",
                 "mode": "100644",
                 "type": "blob",
                 "sha": "1" * 40,
@@ -176,7 +176,7 @@ def test_registry_owns_pinned_tree_command_and_typed_parsing() -> None:
     entries = registry.pinned_tree(_lock())
 
     assert len(entries) == 1
-    assert entries[0].path == PurePosixPath("skills/animate/SKILL.md")
+    assert entries[0].path == PurePosixPath("skills/alpha/SKILL.md")
     assert entries[0].kind == "blob"
     assert entries[0].mode == "100644"
     assert entries[0].object_id == "1" * 40

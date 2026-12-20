@@ -157,6 +157,15 @@ class Commands:
     def __init__(self, end: float, log: Path):
         self.end = end
         self.log = log
+        self.constrained = False
+
+    def check_memory(self, phase: str) -> None:
+        helper = Path(__file__).with_name("constrained-build.sh")
+        probe = subprocess.run(
+            ["bash", str(helper), f"--check-{phase}"], capture_output=True, text=True
+        )
+        if probe.returncode:
+            raise NightlyError(probe.stderr.strip() or "Memory check failed")
 
     def remaining(self) -> float:
         remaining = self.end - time.time() - 60
@@ -165,8 +174,11 @@ class Commands:
         return remaining
 
     def run(self, args: list[str], cwd: Path, *, cleanup: bool = False) -> str:
+        monitor = self.constrained and not cleanup
         if not cleanup:
             self.remaining()
+            if monitor:
+                self.check_memory("start")
         elif time.time() >= self.end:
             raise NightlyError("cleanup deadline reached; manual recovery is required")
         with self.log.open("a") as log:
@@ -180,9 +192,13 @@ class Commands:
                 start_new_session=True,
             )
             try:
+                next_check = time.monotonic() + 0.5
                 while process.poll() is None:
                     if not cleanup:
                         self.remaining()
+                        if monitor and time.monotonic() >= next_check:
+                            self.check_memory("running")
+                            next_check = time.monotonic() + 0.5
                     elif time.time() >= self.end:
                         raise NightlyError("cleanup deadline reached")
                     time.sleep(0.1)
@@ -219,6 +235,14 @@ def _copy_checkout(repo: Path, target: Path) -> None:
 
 def update(repo: Path, journal: OperationJournal, commands: Commands, state: dict) -> None:
     repo = repo.resolve()
+    from dotfiles_setup.generations import Generations
+
+    generations = Generations(repo, os.environ)
+    active = generations.active()
+    # Bound metadata refresh and validation too, before the package build.
+    commands.constrained = bool(
+        active and os.uname().sysname == "Linux" and generations.record(active)["role"] == "minimal"
+    )
     baseline = fingerprint(repo, owned_backups(state))
     original_hash = lock_hash(repo)
     current_input = capture_file_input(repo / "flake.lock")
@@ -291,7 +315,12 @@ def update(repo: Path, journal: OperationJournal, commands: Commands, state: dic
         print("No newer input revision has completed its seven-day quarantine.")
         return
 
-    profile = select_current_checkout_profile(list_profile_elements(), repo, active_only=True)
+    if active:
+        if generations.pending.exists() or not generations.record(active)["verified"]:
+            raise NightlyError("Run install to reconcile the active generation")
+        profile = generations.element()
+    else:
+        profile = select_current_checkout_profile(list_profile_elements(), repo, active_only=True)
     if profile is None:
         raise NightlyError("install this checkout's profile before enabling nightly updates")
     with tempfile.TemporaryDirectory(prefix="dotfiles-nightly-") as temporary:
@@ -301,6 +330,15 @@ def update(repo: Path, journal: OperationJournal, commands: Commands, state: dic
         commands.run(["git", "init", "-q"], candidate_repo)
         commands.run(["git", "add", "-A"], candidate_repo)
         commands.run(["make", "test-pre", "test-eval"], candidate_repo)
+        candidate = None
+        if active:
+            role, _ = generations.select()
+            candidate = generations.build(role, "nightly", source=candidate_repo, run=commands.run)
+            from dotfiles_setup.nix_profile import _flake_fingerprint
+
+            expected = _flake_fingerprint(candidate_repo, origin=repo)
+            if active != generations.active() or not expected:
+                raise NightlyError("Active generation or staged inputs changed")
         if fingerprint(repo, owned_backups(state)) != baseline or lock_hash(repo) != original_hash:
             raise NightlyError("checkout changed while the candidate was being tested")
         commands.remaining()
@@ -329,15 +367,28 @@ def update(repo: Path, journal: OperationJournal, commands: Commands, state: dic
         try:
             commands.remaining()
             attempted_profile = True
-            commands.run(
-                [*NIX, "profile", "upgrade", profile.name, "--no-write-lock-file"],
-                repo,
-            )
-            commands.run(["./bootstrap.sh", "verify"], repo)
+            if candidate:
+                generations.bind_candidate(candidate, expected)
+                generations.activate(candidate)
+            else:
+                commands.run(
+                    [*NIX, "profile", "upgrade", profile.name, "--no-write-lock-file"],
+                    repo,
+                )
+            verify = ["./bootstrap.sh", "verify"]
+            if candidate:
+                verify.extend(["--candidate", candidate])
+            commands.run(verify, repo)
+            if candidate and not generations.matches(role):
+                raise NightlyError("Nix inputs changed during verification")
             if fingerprint(repo, backups) != baseline:
                 raise NightlyError("checkout changed during installation; restoring prior profile")
+            if candidate:
+                generations.finish(candidate)
         except BaseException:
-            if attempted_profile:
+            if candidate:
+                generations.restore()
+            elif attempted_profile:
                 current = select_current_checkout_profile(
                     list_profile_elements(),
                     repo,

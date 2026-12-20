@@ -5,69 +5,53 @@
 # We use --path to only modify PATH for this session, and --move so existing
 # inherited paths are moved to the requested priority.
 
-# 1. Add system and user-installed binaries as fallback paths.
-# macOS: Homebrew paths
+# Move existing paths once, in descending priority. fish_add_path ignores
+# missing directories. Keep the legacy profile as a fallback after migration.
+set -l brew /usr/local/bin
 if test -d /opt/homebrew/bin
-  fish_add_path --path --move --prepend /opt/homebrew/bin
-else if test -d /usr/local/bin
-  fish_add_path --path --move --prepend /usr/local/bin
+  set brew /opt/homebrew/bin
 end
+set -l profile $HOME/.nix-profile
+set -l state $HOME/.local/state
+if set -q XDG_STATE_HOME; and string match -q '/*' -- "$XDG_STATE_HOME"
+  set state "$XDG_STATE_HOME"
+end
+if test -d "$state/dotfiles/current/bin"
+  set profile "$state/dotfiles/current"
+end
+fish_add_path --path --move --prepend "$profile/bin" $HOME/.nix-profile/bin \
+  /nix/var/nix/profiles/default/bin $HOME/go/bin $HOME/.cargo/bin \
+  $HOME/.tiup/bin $HOME/bin $HOME/.local/bin $HOME/.bun/bin $brew
 
-# Bun binaries are a fallback to the user-local npm prefix below. Both may
-# install the same CLI, and ~/.local/bin is the repo-managed npm location.
-if test -d $HOME/.bun/bin
-  fish_add_path --path --move --prepend $HOME/.bun/bin
-end
-
-# User-specific binary locations (for manual installs)
-if test -d $HOME/.local/bin
-  fish_add_path --path --move --prepend $HOME/.local/bin
-end
-if test -d $HOME/bin
-  fish_add_path --path --move --prepend $HOME/bin
-end
-
-# TiUP binaries (installed by https://tiup-mirrors.pingcap.com/install.sh)
-if test -d $HOME/.tiup/bin
-  fish_add_path --path --move --prepend $HOME/.tiup/bin
-end
-
-# Cargo/Rust binaries
-if test -d $HOME/.cargo/bin
-  fish_add_path --path --move --prepend $HOME/.cargo/bin
-end
-
-# Go binaries
-if test -d $HOME/go/bin
-  fish_add_path --path --move --prepend $HOME/go/bin
-end
-
-# 2. Prefer Nix profile bins for reproducible tools.
-# Add system-wide Nix profile first so the user profile can take precedence.
-if test -d /nix/var/nix/profiles/default/bin
-  fish_add_path --path --move --prepend /nix/var/nix/profiles/default/bin
-end
-
-# Ensure user Nix bins are on PATH (works for both single- and multi-user).
-if test -d $HOME/.nix-profile/bin
-  fish_add_path --path --move --prepend $HOME/.nix-profile/bin
-end
+set -g __dotfiles_hooks "$profile/share/dotfiles"
 
 # Set flake features at the process level (good default)
 set -gx NIX_CONFIG 'experimental-features = nix-command flakes'
 
 # Prefer the profile's filtered trust store; retain explicit CA overrides.
-if test -f "$HOME/.nix-profile/etc/ssl/certs/ca-bundle.crt"
-  set -q NIX_SSL_CERT_FILE; or set -gx NIX_SSL_CERT_FILE "$HOME/.nix-profile/etc/ssl/certs/ca-bundle.crt"
-  set -q SSL_CERT_FILE; or set -gx SSL_CERT_FILE "$HOME/.nix-profile/etc/ssl/certs/ca-bundle.crt"
-  set -q SSL_CERT_DIR; or set -gx SSL_CERT_DIR "$HOME/.nix-profile/etc/ssl/certs"
+if test -f "$profile/etc/ssl/certs/ca-bundle.crt"
+  set -q NIX_SSL_CERT_FILE; or set -gx NIX_SSL_CERT_FILE "$profile/etc/ssl/certs/ca-bundle.crt"
+  set -q SSL_CERT_FILE; or set -gx SSL_CERT_FILE "$profile/etc/ssl/certs/ca-bundle.crt"
+  set -q SSL_CERT_DIR; or set -gx SSL_CERT_DIR "$profile/etc/ssl/certs"
 end
 
-# If multi-user daemon profile exists, import environment once per shell.
-# We avoid sourcing bash in fish; instead, we ask bash to print env and we import it.
-if test -f /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
-  # Prevent repeated imports in the same session
-  if not set -q __nix_env_imported
+# Prefer Nix's Fish integration. It prepends its own profiles globally,
+# so restore the session's path order and the original user-path scope.
+if not set -q __nix_env_imported; and not set -q __ETC_PROFILE_NIX_SOURCED
+  if test -f /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.fish
+    set -l saved_path $PATH
+    set -l saved_users $fish_user_paths
+    set -l had_global 0
+    set -qg fish_user_paths; and set had_global 1
+    source /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.fish
+    if test $had_global = 1
+      set -g fish_user_paths $saved_users
+    else
+      set -eg fish_user_paths
+    end
+    set -gx PATH $saved_path
+    set -g __nix_env_imported 1
+  else if test -f /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
     for line in (bash -c 'source /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh >/dev/null 2>&1; env -0' | string split0)
       set kv (string split -m1 '=' -- $line)
       set -l k $kv[1]

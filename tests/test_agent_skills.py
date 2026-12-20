@@ -57,7 +57,7 @@ def _installed(home: Path) -> str:
                 "pinned": True,
                 "path": str(home / ".agents" / "skills" / name),
             }
-            for name in ("animate", "hill-climbing")
+            for name in ("alpha", "beta-demo")
         ]
     )
 
@@ -73,14 +73,14 @@ def _legacy_installed(home: Path) -> str:
                 "pinned": True,
                 "path": str(home / ".codex" / "skills" / name),
             }
-            for name in ("animate", "hill-climbing")
+            for name in ("alpha", "beta-demo")
         ]
     )
 
 
 def _write_catalog(
     destination: Path,
-    names: tuple[str, ...] = ("animate", "hill-climbing"),
+    names: tuple[str, ...] = ("alpha", "beta-demo"),
 ) -> None:
     for name in names:
         skill = destination / name
@@ -114,7 +114,7 @@ _GH_TREE_SHAS = {
     name: _tree_object_sha(
         (("100644", "SKILL.md", _git_blob_id(_skill_contents(name))),)
     )
-    for name in ("animate", "hill-climbing")
+    for name in ("alpha", "beta-demo")
 }
 
 
@@ -139,7 +139,7 @@ def _gh_installed_contents(name: str) -> bytes:
 
 def _pinned_tree() -> str:
     tree: list[dict[str, object]] = []
-    for index, name in enumerate(("animate", "hill-climbing"), start=1):
+    for index, name in enumerate(("alpha", "beta-demo"), start=1):
         tree.extend(
             (
                 {
@@ -164,7 +164,7 @@ def _catalog_response(command: list[str]) -> subprocess.CompletedProcess[str]:
         return _completed(command, stdout=_pinned_tree())
     return _completed(
         command,
-        stdout="animate\tdescription\nhill-climbing\tdescription\n",
+        stdout="alpha\tdescription\nbeta-demo\tdescription\n",
     )
 
 
@@ -249,8 +249,8 @@ def test_install_discovers_installs_and_verifies_with_gh(tmp_path: Path) -> None
             return _completed(command, stdout="Installed 2 skills\n")
         return _completed(
             command,
-            stdout=f"Using ref {COMMIT} ({COMMIT[:8]})\nanimate\tdescription\n"
-            "hill-climbing\tdescription\n",
+            stdout=f"Using ref {COMMIT} ({COMMIT[:8]})\nalpha\tdescription\n"
+            "beta-demo\tdescription\n",
         )
 
     result = install_agent_skills(
@@ -326,7 +326,7 @@ def test_prune_reinstalls_skill_trees_with_obsolete_files(tmp_path: Path) -> Non
     home = tmp_path / "home"
     destination = home / ".agents" / "skills"
     _write_catalog(destination)
-    obsolete = destination / "animate" / "removed-demo.html"
+    obsolete = destination / "alpha" / "removed-demo.html"
     obsolete.write_text("previous demo\n")
     installed_clean_tree: list[bool] = []
 
@@ -334,14 +334,14 @@ def test_prune_reinstalls_skill_trees_with_obsolete_files(tmp_path: Path) -> Non
         if command[1:3] == ["skill", "list"]:
             return _completed(command, stdout=_installed(home))
         if "--all" in command:
-            if not (destination / "animate").exists():
+            if not (destination / "alpha").exists():
                 installed_clean_tree.append(True)
-                _write_catalog(destination, ("animate",))
+                _write_catalog(destination, ("alpha",))
             return _completed(command)
         return _catalog_response(command)
 
     kwargs = {"run": runner, "which": lambda _: "gh", "environ": {"HOME": str(home)}}
-    with pytest.raises(AgentSkillsError, match="unexpected animate/removed-demo.html"):
+    with pytest.raises(AgentSkillsError, match="unexpected alpha/removed-demo.html"):
         install_agent_skills(tmp_path, **kwargs)
     assert obsolete.exists(), "Normal installation does not silently remove files"
     result = install_agent_skills(tmp_path, prune=True, **kwargs)
@@ -353,7 +353,7 @@ def test_prune_reinstalls_skill_trees_with_obsolete_files(tmp_path: Path) -> Non
     )
     assert len(archives) == 1
     assert archives[0].read_text() == "previous demo\n"
-    assert (destination / "hill-climbing" / "SKILL.md").exists()
+    assert (destination / "beta-demo" / "SKILL.md").exists()
     install_agent_skills(tmp_path, prune=True, **kwargs)
     assert installed_clean_tree == [True], "An unchanged reinstall does not archive again"
 
@@ -406,7 +406,7 @@ def test_prune_names_the_entry_that_prevents_archiving_a_tree(tmp_path: Path) ->
     home = tmp_path / "home"
     destination = home / ".agents" / "skills"
     _write_catalog(destination)
-    stray = destination / "animate" / ".venv" / "python"
+    stray = destination / "alpha" / ".venv" / "python"
     stray.parent.mkdir()
     stray.symlink_to("/usr/bin/true")
 
@@ -418,7 +418,7 @@ def test_prune_names_the_entry_that_prevents_archiving_a_tree(tmp_path: Path) ->
     with pytest.raises(AgentSkillsError) as refusal:
         install_agent_skills(tmp_path, run=runner, which=lambda _: "gh",
                              environ={"HOME": str(home)}, prune=True)
-    assert "refusing retired skill cleanup: animate: cannot inspect the installed copy" in str(
+    assert "refusing retired skill cleanup: alpha: cannot inspect the installed copy" in str(
         refusal.value
     )
     assert str(stray) in str(refusal.value)
@@ -451,11 +451,11 @@ def test_install_rejects_content_that_does_not_match_the_pinned_tree(
         if "--all" in command:
             installed = True
             _write_catalog(home / ".agents" / "skills")
-            home.joinpath(".agents/skills/animate/SKILL.md").write_text("changed\n")
+            home.joinpath(".agents/skills/alpha/SKILL.md").write_text("changed\n")
             return _completed(command, stdout="Installed 2 skills\n")
         return _completed(
             command,
-            stdout="animate\tdescription\nhill-climbing\tdescription\n",
+            stdout="alpha\tdescription\nbeta-demo\tdescription\n",
         )
 
     with pytest.raises(AgentSkillsError, match="does not match the pinned commit"):
@@ -482,17 +482,17 @@ def test_install_refuses_to_overwrite_another_source(tmp_path: Path) -> None:
                 stdout=json.dumps(
                     [
                         {
-                            "skillName": "animate",
+                            "skillName": "alpha",
                             "sourceURL": "https://github.com/example/other",
                             "scope": "custom",
                             "version": "v1",
                             "pinned": False,
-                            "path": str(home / ".agents" / "skills" / "animate"),
+                            "path": str(home / ".agents" / "skills" / "alpha"),
                         }
                     ]
                 ),
             )
-        return _completed(command, stdout="animate\tdescription\n")
+        return _completed(command, stdout="alpha\tdescription\n")
 
     with pytest.raises(AgentSkillsError, match="refusing to overwrite"):
         install_agent_skills(
@@ -514,7 +514,7 @@ def test_install_refuses_an_existing_target_omitted_from_inventory(
     home = tmp_path / "home"
     destination = home / ".agents" / "skills"
     destination.mkdir(parents=True)
-    target = destination / "animate"
+    target = destination / "alpha"
     if target_kind == "file":
         target.write_text("keep this file\n")
     elif target_kind == "directory":
@@ -532,7 +532,7 @@ def test_install_refuses_an_existing_target_omitted_from_inventory(
             return _completed(command, stdout="[]")
         return _completed(
             command,
-            stdout="animate\tdescription\nhill-climbing\tdescription\n",
+            stdout="alpha\tdescription\nbeta-demo\tdescription\n",
         )
 
     with pytest.raises(
@@ -560,7 +560,7 @@ def test_install_refuses_a_foreign_legacy_name_before_force(tmp_path: Path) -> N
         if command[1:3] != ["skill", "list"]:
             return _completed(
                 command,
-                stdout="animate\tdescription\nhill-climbing\tdescription\n",
+                stdout="alpha\tdescription\nbeta-demo\tdescription\n",
             )
         if "--dir" in command:
             return _completed(command, stdout="[]")
@@ -569,12 +569,12 @@ def test_install_refuses_a_foreign_legacy_name_before_force(tmp_path: Path) -> N
             stdout=json.dumps(
                 [
                     {
-                        "skillName": "animate",
+                        "skillName": "alpha",
                         "sourceURL": "https://github.com/example/other",
                         "scope": "user",
                         "version": "v1",
                         "pinned": False,
-                        "path": str(home / ".codex" / "skills" / "animate"),
+                        "path": str(home / ".codex" / "skills" / "alpha"),
                     }
                 ]
             ),
@@ -610,7 +610,7 @@ def test_install_allows_a_verified_legacy_catalog_migration(tmp_path: Path) -> N
                 return _completed(command, stdout="Installed 2 skills\n")
             return _completed(
                 command,
-                stdout="animate\tdescription\nhill-climbing\tdescription\n",
+                stdout="alpha\tdescription\nbeta-demo\tdescription\n",
             )
         if "--dir" in command:
             return _completed(command, stdout=_installed(home) if installed else "[]")
@@ -625,7 +625,7 @@ def test_install_allows_a_verified_legacy_catalog_migration(tmp_path: Path) -> N
 
     assert result.count == 2
     assert any("--all" in command for command in calls)
-    assert (home / ".codex" / "skills" / "animate").is_dir()
+    assert (home / ".codex" / "skills" / "alpha").is_dir()
 
 
 def test_install_allows_shared_entries_in_host_inventory(tmp_path: Path) -> None:
@@ -647,7 +647,7 @@ def test_install_allows_shared_entries_in_host_inventory(tmp_path: Path) -> None
                 return _completed(command, stdout="Installed 2 skills\n")
             return _completed(
                 command,
-                stdout="animate\tdescription\nhill-climbing\tdescription\n",
+                stdout="alpha\tdescription\nbeta-demo\tdescription\n",
             )
         if "--dir" in command:
             return _completed(command, stdout=_installed(home) if installed else "[]")
@@ -665,7 +665,7 @@ def test_install_allows_shared_entries_in_host_inventory(tmp_path: Path) -> None
 
     assert result.count == 2
     assert any("--all" in command for command in calls)
-    assert (home / ".codex" / "skills" / "animate").is_dir()
+    assert (home / ".codex" / "skills" / "alpha").is_dir()
 
 
 def test_install_allows_a_partial_legacy_catalog(tmp_path: Path) -> None:
@@ -673,11 +673,11 @@ def test_install_allows_a_partial_legacy_catalog(tmp_path: Path) -> None:
     home = tmp_path / "home"
     calls: list[list[str]] = []
     installed = False
-    _write_catalog(home / ".codex" / "skills", ("animate",))
+    _write_catalog(home / ".codex" / "skills", ("alpha",))
     legacy_inventory = [
         item
         for item in json.loads(_legacy_installed(home))
-        if item["skillName"] == "animate"
+        if item["skillName"] == "alpha"
     ]
 
     def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
@@ -692,7 +692,7 @@ def test_install_allows_a_partial_legacy_catalog(tmp_path: Path) -> None:
                 return _completed(command, stdout="Installed 2 skills\n")
             return _completed(
                 command,
-                stdout="animate\tdescription\nhill-climbing\tdescription\n",
+                stdout="alpha\tdescription\nbeta-demo\tdescription\n",
             )
         if "--dir" in command:
             return _completed(command, stdout=_installed(home) if installed else "[]")
@@ -728,7 +728,7 @@ def test_install_skips_namespaced_builtin_entries_in_legacy_inventory(tmp_path: 
                 return _completed(command, stdout="Installed 2 skills\n")
             return _completed(
                 command,
-                stdout="animate\tdescription\nhill-climbing\tdescription\n",
+                stdout="alpha\tdescription\nbeta-demo\tdescription\n",
             )
         if "--dir" in command:
             return _completed(command, stdout=_installed(home) if installed else "[]")
@@ -771,7 +771,7 @@ def test_verify_requires_the_exact_pin_for_every_catalog_skill(tmp_path: Path) -
             return _completed(command, stdout=json.dumps(inventory))
         return _completed(
             command,
-            stdout="animate\tdescription\nhill-climbing\tdescription\n",
+            stdout="alpha\tdescription\nbeta-demo\tdescription\n",
         )
 
     with pytest.raises(AgentSkillsError, match="installed version does not match"):
@@ -788,7 +788,7 @@ def test_cleanup_quarantines_only_the_verified_legacy_catalog(tmp_path: Path) ->
     home = tmp_path / "home"
     legacy_root = home / ".codex" / "skills"
     _write_catalog(home / ".agents" / "skills")
-    for name in ("animate", "hill-climbing"):
+    for name in ("alpha", "beta-demo"):
         skill = legacy_root / name
         skill.mkdir(parents=True)
         skill.joinpath("SKILL.md").write_text("---\nname: test\ndescription: test\n---\n")
@@ -809,8 +809,8 @@ def test_cleanup_quarantines_only_the_verified_legacy_catalog(tmp_path: Path) ->
 
     assert result.count == 2
     assert result.destination == legacy_root
-    assert not legacy_root.joinpath("animate").exists()
-    assert not legacy_root.joinpath("hill-climbing").exists()
+    assert not legacy_root.joinpath("alpha").exists()
+    assert not legacy_root.joinpath("beta-demo").exists()
     tombstones = tuple(legacy_root.iterdir())
     assert len(tombstones) == 2
     assert all(".dotfiles-cleanup." in path.name for path in tombstones)
@@ -829,7 +829,7 @@ def test_cleanup_refuses_when_shared_catalog_content_is_not_pinned(
     legacy_root = home / ".codex" / "skills"
     _write_catalog(shared_root)
     _write_catalog(legacy_root)
-    shared_root.joinpath("animate", "SKILL.md").write_text("tampered\n")
+    shared_root.joinpath("alpha", "SKILL.md").write_text("tampered\n")
 
     def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         if command[1:3] == ["skill", "list"]:
@@ -845,8 +845,8 @@ def test_cleanup_refuses_when_shared_catalog_content_is_not_pinned(
             environ={"HOME": str(home)},
         )
 
-    assert legacy_root.joinpath("animate", "SKILL.md").is_file()
-    assert legacy_root.joinpath("hill-climbing", "SKILL.md").is_file()
+    assert legacy_root.joinpath("alpha", "SKILL.md").is_file()
+    assert legacy_root.joinpath("beta-demo", "SKILL.md").is_file()
     assert not tuple(legacy_root.glob(".dotfiles-cleanup.*"))
 
 
@@ -856,7 +856,7 @@ def test_cleanup_refuses_a_legacy_skill_fifo_without_blocking(tmp_path: Path) ->
     _write_catalog(home / ".agents" / "skills")
     legacy_root = home / ".codex" / "skills"
     _write_catalog(legacy_root)
-    skill_file = legacy_root / "animate" / "SKILL.md"
+    skill_file = legacy_root / "alpha" / "SKILL.md"
     skill_file.unlink()
     os.mkfifo(skill_file)
 
@@ -927,17 +927,17 @@ def test_cleanup_refuses_to_quarantine_the_shared_catalog(tmp_path: Path) -> Non
 def test_verify_rejects_a_symlinked_skill_directory(tmp_path: Path) -> None:
     _write_lock(tmp_path)
     home = tmp_path / "home"
-    external = tmp_path / "external" / "animate"
-    _write_catalog(external.parent, ("animate",))
+    external = tmp_path / "external" / "alpha"
+    _write_catalog(external.parent, ("alpha",))
     destination = home / ".agents" / "skills"
     destination.mkdir(parents=True)
-    destination.joinpath("animate").symlink_to(external, target_is_directory=True)
-    _write_catalog(destination, ("hill-climbing",))
+    destination.joinpath("alpha").symlink_to(external, target_is_directory=True)
+    _write_catalog(destination, ("beta-demo",))
 
     def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         if command[1:3] == ["skill", "list"]:
             return _completed(command, stdout=_installed(home))
-        return _completed(command, stdout="animate\tdescription\nhill-climbing\tdescription\n")
+        return _completed(command, stdout="alpha\tdescription\nbeta-demo\tdescription\n")
 
     with pytest.raises(AgentSkillsError, match="skill directory is a symbolic link"):
         verify_agent_skills(
@@ -955,12 +955,12 @@ def test_verify_rejects_a_symlink_inside_a_skill_directory(tmp_path: Path) -> No
     _write_catalog(destination)
     external = tmp_path / "external.md"
     external.write_text("external\n")
-    destination.joinpath("animate", "external.md").symlink_to(external)
+    destination.joinpath("alpha", "external.md").symlink_to(external)
 
     def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         if command[1:3] == ["skill", "list"]:
             return _completed(command, stdout=_installed(home))
-        return _completed(command, stdout="animate\tdescription\nhill-climbing\tdescription\n")
+        return _completed(command, stdout="alpha\tdescription\nbeta-demo\tdescription\n")
 
     with pytest.raises(AgentSkillsError, match="symbolic link"):
         verify_agent_skills(
@@ -978,13 +978,13 @@ def test_verify_rejects_a_fifo_inside_a_skill_directory_without_blocking(
     home = tmp_path / "home"
     destination = home / ".agents" / "skills"
     _write_catalog(destination)
-    fifo = destination / "animate" / "input.pipe"
+    fifo = destination / "alpha" / "input.pipe"
     os.mkfifo(fifo)
 
     def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         if command[1:3] == ["skill", "list"]:
             return _completed(command, stdout=_installed(home))
-        return _completed(command, stdout="animate\tdescription\nhill-climbing\tdescription\n")
+        return _completed(command, stdout="alpha\tdescription\nbeta-demo\tdescription\n")
 
     with pytest.raises(AgentSkillsError, match="unsupported file type"):
         verify_agent_skills(
@@ -1004,7 +1004,7 @@ def test_verify_rejects_an_unreadable_nested_skill_directory(
     home = tmp_path / "home"
     destination = home / ".agents" / "skills"
     _write_catalog(destination)
-    nested = destination / "animate" / "references"
+    nested = destination / "alpha" / "references"
     nested.mkdir()
     nested.joinpath("guide.md").write_text("guide\n")
     nested_metadata = nested.lstat()
@@ -1028,11 +1028,11 @@ def test_verify_rejects_an_unreadable_nested_skill_directory(
     def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         if command[1:3] == ["skill", "list"]:
             return _completed(command, stdout=_installed(home))
-        return _completed(command, stdout="animate\tdescription\nhill-climbing\tdescription\n")
+        return _completed(command, stdout="alpha\tdescription\nbeta-demo\tdescription\n")
 
     with pytest.raises(
         AgentSkillsError,
-        match=r"cannot inspect animate: permission denied",
+        match=r"cannot inspect alpha: permission denied",
     ):
         verify_agent_skills(
             tmp_path,
@@ -1046,14 +1046,14 @@ def test_verify_requires_a_regular_readable_skill_file(tmp_path: Path) -> None:
     _write_lock(tmp_path)
     home = tmp_path / "home"
     _write_catalog(home / ".agents" / "skills")
-    skill_file = home / ".agents" / "skills" / "animate" / "SKILL.md"
+    skill_file = home / ".agents" / "skills" / "alpha" / "SKILL.md"
     skill_file.unlink()
     skill_file.mkdir()
 
     def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         if command[1:3] == ["skill", "list"]:
             return _completed(command, stdout=_installed(home))
-        return _completed(command, stdout="animate\tdescription\nhill-climbing\tdescription\n")
+        return _completed(command, stdout="alpha\tdescription\nbeta-demo\tdescription\n")
 
     with pytest.raises(AgentSkillsError, match="SKILL.md is not a readable regular file"):
         verify_agent_skills(
@@ -1069,12 +1069,12 @@ def test_verify_requires_each_exact_catalog_directory(tmp_path: Path) -> None:
     home = tmp_path / "home"
     _write_catalog(home / ".agents" / "skills")
     inventory = json.loads(_installed(home))
-    inventory[0]["path"] = str(home / ".agents" / "skills" / "nested" / "animate")
+    inventory[0]["path"] = str(home / ".agents" / "skills" / "nested" / "alpha")
 
     def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         if command[1:3] == ["skill", "list"]:
             return _completed(command, stdout=json.dumps(inventory))
-        return _completed(command, stdout="animate\tdescription\nhill-climbing\tdescription\n")
+        return _completed(command, stdout="alpha\tdescription\nbeta-demo\tdescription\n")
 
     with pytest.raises(AgentSkillsError, match="outside the configured shared directory"):
         verify_agent_skills(
@@ -1089,7 +1089,7 @@ def test_local_content_digest_is_stable_and_detects_content_changes(tmp_path: Pa
     _write_lock(tmp_path)
     homes = (tmp_path / "first", tmp_path / "second")
     _write_catalog(homes[0] / ".agents" / "skills")
-    _write_catalog(homes[1] / ".agents" / "skills", ("hill-climbing", "animate"))
+    _write_catalog(homes[1] / ".agents" / "skills", ("beta-demo", "alpha"))
 
     def verify(home: Path) -> AgentSkillsResult:
         def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
@@ -1097,7 +1097,7 @@ def test_local_content_digest_is_stable_and_detects_content_changes(tmp_path: Pa
                 return _completed(command, stdout=_pinned_tree())
             if command[1:3] == ["skill", "list"]:
                 return _completed(command, stdout=_installed(home))
-            return _completed(command, stdout="hill-climbing\tdescription\nanimate\tdescription\n")
+            return _completed(command, stdout="beta-demo\tdescription\nalpha\tdescription\n")
 
         return verify_agent_skills(
             tmp_path,
@@ -1114,7 +1114,7 @@ def test_local_content_digest_is_stable_and_detects_content_changes(tmp_path: Pa
     # contain no other files, so the non-attested content digest is empty.
     expected_digest = hashlib.sha256()
     assert first.local_content_digest == expected_digest.hexdigest()
-    homes[1].joinpath(".agents/skills/animate/SKILL.md").write_text("changed\n")
+    homes[1].joinpath(".agents/skills/alpha/SKILL.md").write_text("changed\n")
     with pytest.raises(AgentSkillsError, match="does not match the pinned commit"):
         verify(homes[1])
 
@@ -1126,14 +1126,14 @@ def test_verify_rejects_content_added_between_catalog_capture_and_read(
     home = tmp_path / "home"
     destination = home / ".agents" / "skills"
     _write_catalog(destination)
-    later_file = destination / "animate" / "later.txt"
+    later_file = destination / "alpha" / "later.txt"
     real_capture = agent_skills_module.capture_verified_directory
     changed = False
 
     def capture_then_change(path: Path, descriptor: int):
         nonlocal changed
         captured = real_capture(path, descriptor)
-        if path.name == "animate" and not changed:
+        if path.name == "alpha" and not changed:
             later_file.write_text("late content\n")
             changed = True
         return captured
@@ -1147,7 +1147,7 @@ def test_verify_rejects_content_added_between_catalog_capture_and_read(
     def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         if command[1:3] == ["skill", "list"]:
             return _completed(command, stdout=_installed(home))
-        return _completed(command, stdout="animate\tdescription\nhill-climbing\tdescription\n")
+        return _completed(command, stdout="alpha\tdescription\nbeta-demo\tdescription\n")
 
     with pytest.raises(AgentSkillsError, match="changed during verification"):
         verify_agent_skills(
@@ -1167,7 +1167,7 @@ def test_verify_rejects_a_file_replaced_between_snapshot_stat_and_open(
     home = tmp_path / "home"
     destination = home / ".agents" / "skills"
     _write_catalog(destination)
-    target = destination / "animate" / "SKILL.md"
+    target = destination / "alpha" / "SKILL.md"
     displaced = tmp_path / "original-SKILL.md"
     replacement = tmp_path / "replacement-SKILL.md"
     replacement.write_text("attacker content\n")
@@ -1193,7 +1193,7 @@ def test_verify_rejects_a_file_replaced_between_snapshot_stat_and_open(
     def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         if command[1:3] == ["skill", "list"]:
             return _completed(command, stdout=_installed(home))
-        return _completed(command, stdout="animate\tdescription\nhill-climbing\tdescription\n")
+        return _completed(command, stdout="alpha\tdescription\nbeta-demo\tdescription\n")
 
     with pytest.raises(AgentSkillsError, match="changed"):
         verify_agent_skills(
@@ -1203,7 +1203,7 @@ def test_verify_rejects_a_file_replaced_between_snapshot_stat_and_open(
             environ={"HOME": str(home)},
         )
 
-    assert displaced.read_bytes() == _gh_installed_contents("animate")
+    assert displaced.read_bytes() == _gh_installed_contents("alpha")
     assert target.read_text() == "attacker content\n"
 
 
@@ -1224,7 +1224,7 @@ def test_cleanup_stops_before_legacy_inspection_when_shared_acceptance_fails(
                 return _completed(command, stdout=json.dumps(inventory))
             inspected_legacy = True
             return _completed(command, stdout=_legacy_installed(home))
-        return _completed(command, stdout="animate\tdescription\nhill-climbing\tdescription\n")
+        return _completed(command, stdout="alpha\tdescription\nbeta-demo\tdescription\n")
 
     with pytest.raises(AgentSkillsError, match="installed version does not match"):
         cleanup_legacy_agent_skills(
@@ -1262,8 +1262,8 @@ def test_cleanup_rejects_a_legacy_path_through_a_symlinked_ancestor(
             environ={"HOME": str(home)},
         )
 
-    assert outside.joinpath("skills", "animate").is_dir()
-    assert outside.joinpath("skills", "hill-climbing").is_dir()
+    assert outside.joinpath("skills", "alpha").is_dir()
+    assert outside.joinpath("skills", "beta-demo").is_dir()
 
 
 def test_cleanup_refuses_an_ancestor_replaced_after_catalog_validation(
@@ -1302,10 +1302,10 @@ def test_cleanup_refuses_an_ancestor_replaced_after_catalog_validation(
             environ={"HOME": str(home)},
         )
 
-    assert (legacy_root / "animate" / "SKILL.md").is_file()
-    assert (legacy_root / "hill-climbing" / "SKILL.md").is_file()
-    assert (displaced / "skills" / "animate" / "SKILL.md").is_file()
-    assert (displaced / "skills" / "hill-climbing" / "SKILL.md").is_file()
+    assert (legacy_root / "alpha" / "SKILL.md").is_file()
+    assert (legacy_root / "beta-demo" / "SKILL.md").is_file()
+    assert (displaced / "skills" / "alpha" / "SKILL.md").is_file()
+    assert (displaced / "skills" / "beta-demo" / "SKILL.md").is_file()
 
 
 def test_cleanup_preserves_nested_content_added_after_catalog_validation(
@@ -1316,7 +1316,7 @@ def test_cleanup_preserves_nested_content_added_after_catalog_validation(
     _write_catalog(home / ".agents" / "skills")
     legacy_root = home / ".codex" / "skills"
     _write_catalog(legacy_root)
-    later_file = legacy_root / "animate" / "notes" / "keep.md"
+    later_file = legacy_root / "alpha" / "notes" / "keep.md"
     real_remove = agent_skills_module.remove_verified_directories
 
     def add_content_before_removal(*args: object, **kwargs: object) -> bool:
@@ -1345,8 +1345,8 @@ def test_cleanup_preserves_nested_content_added_after_catalog_validation(
         )
 
     assert later_file.read_text() == "keep this content\n"
-    assert (legacy_root / "animate" / "SKILL.md").is_file()
-    assert (legacy_root / "hill-climbing" / "SKILL.md").is_file()
+    assert (legacy_root / "alpha" / "SKILL.md").is_file()
+    assert (legacy_root / "beta-demo" / "SKILL.md").is_file()
 
 
 def test_cleanup_refuses_a_skill_replaced_during_content_validation(
@@ -1356,7 +1356,7 @@ def test_cleanup_refuses_a_skill_replaced_during_content_validation(
     home = tmp_path / "home"
     _write_catalog(home / ".agents" / "skills")
     legacy_root = home / ".codex" / "skills"
-    for name in ("animate", "hill-climbing"):
+    for name in ("alpha", "beta-demo"):
         skill = legacy_root / name
         skill.mkdir(parents=True)
         skill.joinpath("precious.txt").write_text("unvalidated\n")
@@ -1376,7 +1376,7 @@ def test_cleanup_refuses_a_skill_replaced_during_content_validation(
         dir_fd: int | None = None,
     ) -> int:
         name = str(path)
-        if dir_fd is not None and name in {"animate", "hill-climbing"}:
+        if dir_fd is not None and name in {"alpha", "beta-demo"}:
             legacy_root.joinpath(name).rename(displaced / name)
             decoys.joinpath(name).rename(legacy_root / name)
             active.add(name)
@@ -1412,7 +1412,7 @@ def test_cleanup_refuses_a_skill_replaced_during_content_validation(
             environ={"HOME": str(home)},
         )
 
-    for name in ("animate", "hill-climbing"):
+    for name in ("alpha", "beta-demo"):
         assert legacy_root.joinpath(name, "precious.txt").read_text() == "unvalidated\n"
         assert decoys.joinpath(name, "SKILL.md").is_file()
 
@@ -1474,8 +1474,8 @@ def test_agent_skills_legacy_cleanup_uses_a_mutation_journal(
             2,
             home / ".codex" / "skills",
             (
-                home / ".codex" / "skills" / ".animate.dotfiles-cleanup.test",
-                home / ".codex" / "skills" / ".hill-climbing.dotfiles-cleanup.test",
+                home / ".codex" / "skills" / ".alpha.dotfiles-cleanup.test",
+                home / ".codex" / "skills" / ".beta-demo.dotfiles-cleanup.test",
             ),
         ),
     )

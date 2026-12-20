@@ -12,11 +12,17 @@ _dotfiles_path_prepend() {
     PATH="$1:$PATH"
 }
 
-if [ -f "$HOME/.nix-profile/etc/ssl/certs/ca-bundle.crt" ]; then
-    export NIX_SSL_CERT_FILE="${NIX_SSL_CERT_FILE-$HOME/.nix-profile/etc/ssl/certs/ca-bundle.crt}"
-    export SSL_CERT_FILE="${SSL_CERT_FILE-$HOME/.nix-profile/etc/ssl/certs/ca-bundle.crt}"
-    export SSL_CERT_DIR="${SSL_CERT_DIR-$HOME/.nix-profile/etc/ssl/certs}"
+_dotfiles_profile="$HOME/.nix-profile"
+if [ -d "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/current/bin" ]; then
+    _dotfiles_profile="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/current"
 fi
+if [ -f "$_dotfiles_profile/etc/ssl/certs/ca-bundle.crt" ]; then
+    export NIX_SSL_CERT_FILE="${NIX_SSL_CERT_FILE-$_dotfiles_profile/etc/ssl/certs/ca-bundle.crt}"
+    export SSL_CERT_FILE="${SSL_CERT_FILE-$_dotfiles_profile/etc/ssl/certs/ca-bundle.crt}"
+    export SSL_CERT_DIR="${SSL_CERT_DIR-$_dotfiles_profile/etc/ssl/certs}"
+fi
+
+unset _dotfiles_profile
 
 # Nix single-user installation
 if [ -e "$HOME/.nix-profile/etc/profile.d/nix.sh" ]; then
@@ -43,6 +49,7 @@ _dotfiles_path_prepend "$HOME/go/bin"
 _dotfiles_path_prepend /nix/var/nix/profiles/default/bin
 _dotfiles_path_prepend "$HOME/.nix-profile/bin"
 export PATH
+_dotfiles_path_prepend "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/current/bin"
 unset -f _dotfiles_path_prepend
 
 # Nix flakes configuration
@@ -99,7 +106,7 @@ which-version() {
     echo "Active: $path"
 
     # Check if it's from Nix
-    if [[ "$path" == *"/nix/"* ]] || [[ "$path" == *"/.nix-profile/"* ]]; then
+    if [[ "$path" == *"/nix/"* || "$path" == *"/.nix-profile/"* || "$path" == *"/dotfiles/current/bin/"* ]]; then
         echo "Source: Nix package"
     elif [[ "$path" == *"/opt/homebrew/"* ]] || [[ "$path" == *"/usr/local/"* ]]; then
         echo "Source: Homebrew"

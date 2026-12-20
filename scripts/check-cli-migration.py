@@ -440,7 +440,10 @@ def next_group(profile: Path, work: Path, env: dict[str, str]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--group", choices=("first", "next"), required=True)
-    parser.add_argument("--profile", type=Path, default=Path.home() / ".nix-profile")
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    current = state / "dotfiles/current"
+    default_profile = current if current.is_symlink() else Path.home() / ".nix-profile"
+    parser.add_argument("--profile", type=Path, default=default_profile)
     args = parser.parse_args()
     profile = args.profile.expanduser().resolve()
     for executable in FIRST if args.group == "first" else NEXT:

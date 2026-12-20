@@ -52,8 +52,9 @@ nix profile list --json
   unchanged.
 - [nix-update](../nix-update/SKILL.md) owns input changes. Its lock-only
   workflow prepares a review. `make update` also applies the host profile.
-- `nix profile rollback` is the recovery path for an already-applied profile
-  generation. It is a user-state mutation and requires explicit authority.
+- Inspect `./bootstrap.sh status` and `history` before rollback. Use
+  `./bootstrap.sh rollback` for role generations with explicit authority.
+  The legacy user profile has independent history.
 - Read the actual flake input when its branch, package version, or supported
   output matters. Do not encode a copied branch name or package inventory in
   agent guidance.

@@ -263,26 +263,39 @@ def verify_installation(
     values = os.environ if environ is None else environ
     context = UserPathContext.from_environment(values, system=system)
 
+    from dotfiles_setup.generations import Generations, check_tools, required_tools
+
+    generations = Generations(repo_root, values)
     try:
-        elements = (
-            list_profile_elements(environment=values)
-            if profile_loader is None
-            else profile_loader()
-        )
-        profile_results = _profile_results(
-            repo_root,
-            elements,
-            required_binaries,
-            command_runner,
-            values,
-        )
-        rust_result = _rust_analyzer_result(
-            repo_root,
-            elements,
-            command_runner,
-            values,
-        )
-    except (NixProfileError, OSError) as error:
+        if profile_loader is None and generations.active():
+            element = generations.element()
+            check_tools(element.store_paths[0], element.name)
+            profile_results = _profile_results(
+                repo_root, (element,), required_tools(element.name), command_runner, values
+            )
+            rust_result = VerificationResult(
+                "role", True, f"{element.name} tools verified in {element.store_paths[0]}"
+            )
+        else:
+            elements = (
+                list_profile_elements(environment=values)
+                if profile_loader is None
+                else profile_loader()
+            )
+            profile_results = _profile_results(
+                repo_root,
+                elements,
+                required_binaries,
+                command_runner,
+                values,
+            )
+            rust_result = _rust_analyzer_result(
+                repo_root,
+                elements,
+                command_runner,
+                values,
+            )
+    except (NixProfileError, OSError, KeyError, ValueError, subprocess.SubprocessError) as error:
         profile_results = [
             VerificationResult(
                 "nix-profile",

@@ -71,22 +71,38 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("macOS acceptance only runs on macOS.", file=sys.stderr)
         return 2
     root = Path(tempfile.mkdtemp(prefix="dotfiles-macos-e2e-"))
+    locks = ("flake.lock", "uv.lock", "rust-toolchain.toml", "agent-skills.lock.toml")
+    baseline = {name: (REPO_ROOT / name).read_bytes() for name in locks}
     environment = isolated_environment(root, reuse_rustup=args.reuse_rustup)
     print(f"isolated home: {environment['HOME']}", flush=True)
     try:
         if not args.skip_tests:
             run(["make", "test-syntax"], environment=environment)
             run(["make", "test-pre"], environment=environment)
+        run(["./bootstrap.sh", "plan"], environment=environment)
         run(["./bootstrap.sh", "install"], environment=environment)
+        current = Path(environment["XDG_STATE_HOME"]) / "dotfiles/current"
+        initial = current.readlink()
         run(["./bootstrap.sh", "install"], environment=environment)
-        # A reinstall skips an unchanged profile; this runs the real upgrade.
-        run(["./bootstrap.sh", "profile"], environment=environment)
+        if current.readlink() != initial:
+            raise RuntimeError("Unchanged install switched generations")
+        for role in ("minimal", "server"):
+            run(["./bootstrap.sh", "install", "--role", role], environment=environment)
+            selected = current.readlink()
+            if selected == initial or not current.resolve().name.endswith(f"-dotfiles-{role}"):
+                raise RuntimeError(f"Failed to switch to {role}")
+            run(["./bootstrap.sh", "install"], environment=environment)
+            if current.readlink() != selected:
+                raise RuntimeError(f"Lost saved {role} selection")
+            run(["./bootstrap.sh", "verify"], environment=environment)
+            run(["./bootstrap.sh", "rollback"], environment=environment)
+            if current.readlink() != initial:
+                raise RuntimeError("Rollback did not restore the original generation")
         run(["./bootstrap.sh", "doctor"], environment=environment)
         run(["./bootstrap.sh", "verify"], environment=environment)
-        run(
-            ["git", "diff", "--exit-code", "--", "flake.lock", "uv.lock", "agent-skills.lock.toml"],
-            environment=environment,
-        )
+        for name, contents in baseline.items():
+            if (REPO_ROOT / name).read_bytes() != contents:
+                raise RuntimeError(f"Acceptance changed {name}")
     finally:
         if args.keep:
             print(f"kept isolated tree: {root}")

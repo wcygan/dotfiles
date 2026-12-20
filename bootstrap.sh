@@ -103,17 +103,23 @@ ensure_nix_available() {
   fi
 }
 
-# Print the path of a reusable copy of the dev shell environment, or fail.
-#
-# `nix develop` spends seconds per entry even when nothing changed. The
-# environment depends only on flake.nix and flake.lock, so each checkout keeps
-# one saved copy per dev shell for the current content of those files. Its Nix profile keeps
-# the store paths alive.
+# Include nested Nix sources in both caches. Bash 3.2 has no globstar.
+input_key() {
+  {
+    printf '%s\n' "$REPO_ROOT"
+    uname -sm
+    cksum flake.nix flake.lock
+    if [[ -d nix ]]; then
+      find nix -name '*.nix' -type f -exec cksum {} + | LC_ALL=C sort
+    fi
+  } | cksum
+}
+
 cached_dev_environment() {
   [[ "${DOTFILES_BOOTSTRAP_DEV_CACHE:-1}" == 1 ]] || return 1
   local root checkout key directory
   checkout="$(printf '%s\n' "$REPO_ROOT" | cksum)" || return 1
-  key="$(cksum flake.nix flake.lock | cksum)" || return 1
+  key="$(input_key)" || return 1
   root="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/dev-env/${checkout%% *}/$dev_shell"
   directory="$root/${key%% *}"
   if [[ ! -f "$directory/env.rc" || ! -e "$directory/profile" ]]; then
@@ -166,16 +172,34 @@ run_dotfiles_setup() {
   # sub-second clock built in; older Bash, such as macOS 3.2, asks date. Where
   # date has no %N the value is not a number and install reports no startup.
   export DOTFILES_BOOTSTRAP_STARTED_AT="${EPOCHREALTIME:-$(date +%s.%N)}"
-  exec_in_dev_environment uv run --locked python -m dotfiles_setup "${forwarded_args[@]}"
+  cd "$REPO_ROOT"
+  unset VIRTUAL_ENV
+  local state runtime key python
+  state="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+  runtime="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/setup"
+  python="$state/current/bin/python3"
+  if [[ -d "$state/current/bin" ]]; then
+    export PATH="$state/current/bin:$PATH"
+  fi
+  if [[ ! -x "$python" ]]; then
+    python="$HOME/.nix-profile/bin/python3.13"
+  fi
+  if [[ ! -x "$python" ]]; then
+    key="$(input_key)"
+    python="$runtime/${key%% *}/bin/python3"
+    if [[ ! -x "$python" ]]; then
+      mkdir -p "$runtime"
+      bash "$REPO_ROOT/src/dotfiles_setup/constrained-build.sh" \
+        nix --extra-experimental-features "nix-command flakes" build --max-jobs 1 --cores 1 \
+        --no-update-lock-file --out-link "$runtime/${key%% *}" .#setup
+    fi
+  fi
+  export PYTHONPATH="$REPO_ROOT/src"
+  exec "$python" -B -P -S -m dotfiles_setup "${forwarded_args[@]}"
 }
 
 main() {
   parse_bootstrap_arguments "$@"
-  if [[ "${forwarded_args[0]:-}" == nightly-run || "${forwarded_args[0]:-}" == nightly-probe ]]; then
-    cd "$REPO_ROOT"
-    export PYTHONPATH="$REPO_ROOT/src"
-    exec "$HOME/.nix-profile/bin/python3" -m dotfiles_setup "${forwarded_args[@]}"
-  fi
   load_nix_profile
   ensure_nix_available
   if [[ "$run_command" == true ]]; then

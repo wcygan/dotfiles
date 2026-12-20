@@ -2,7 +2,7 @@
 # This file loads before 10-nix.fish, which then moves the Nix profile and
 # user bin directories ahead of Homebrew on PATH.
 
-if test (uname) = "Darwin"
+if test -d /System/Library/CoreServices
     # Apple Silicon Macs (M1/M2/M3)
     if test -d /opt/homebrew
         # Add Homebrew to PATH

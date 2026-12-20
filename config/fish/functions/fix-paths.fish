@@ -22,6 +22,12 @@ function fix-paths --description 'Reset and rebuild PATH with correct priority'
     test -d /nix/var/nix/profiles/default/bin; and set new_path /nix/var/nix/profiles/default/bin $new_path
     test -d $HOME/.nix-profile/bin; and set new_path $HOME/.nix-profile/bin $new_path
 
+    set -l state $HOME/.local/state
+    if set -q XDG_STATE_HOME; and string match -q '/*' -- "$XDG_STATE_HOME"
+        set state "$XDG_STATE_HOME"
+    end
+    test -d "$state/dotfiles/current/bin"; and set new_path "$state/dotfiles/current/bin" $new_path
+
     # Set the new PATH
     set -gx PATH $new_path
 

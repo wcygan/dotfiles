@@ -19,10 +19,8 @@ Choose the source revision from the request:
   `agent-skills.lock.toml` and the dotfiles installer. This is also the
   fresh-host and recovery path.
 - **“Install my local skill changes” or “publish and refresh.”** Follow the
-  provider checkout's `really-fast-reinstall` skill. Its `just install`
-  commits the provider worktree and dotfiles pin, installs the catalog, and
-  pushes both repositories. Inspect pending changes and confirm the request
-  authorizes those effects. For a publication request, verify both pushes.
+  integration skill's provider checkout procedure. For a publication request,
+  verify both pushes.
 - **“Advance the pin” on a host without the provider checkout.** Follow the
   integration skill's pin-advance procedure for the reviewed provider commit.
 

@@ -18,6 +18,7 @@ COMMON = (
     "bootstrap.sh",
     "src",
     "config",
+    "nix",
     "flake.nix",
     "flake.lock",
     "rust-toolchain.toml",

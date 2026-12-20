@@ -30,6 +30,11 @@ from dotfiles_setup.paths import UserPathContext
 LABEL = "com.wcygan.dotfiles.nightly"
 
 
+def _profile(context: UserPathContext) -> Path:
+    managed = context.state_directory / "current"
+    return managed if managed.is_symlink() else context.home / ".nix-profile"
+
+
 def schedule_environment(context: UserPathContext) -> dict[str, str]:
     environment = {
         "HOME": str(context.home),
@@ -38,11 +43,11 @@ def schedule_environment(context: UserPathContext) -> dict[str, str]:
         "XDG_CACHE_HOME": str(context.cache_home),
         "CODEX_HOME": str(context.codex_home),
         "PATH": (
-            f"{context.home}/.nix-profile/bin:/nix/var/nix/profiles/default/bin:"
+            f"{_profile(context)}/bin:/nix/var/nix/profiles/default/bin:"
             "/usr/bin:/bin:/usr/sbin:/sbin"
         ),
     }
-    bundle = context.home / ".nix-profile/etc/ssl/certs/ca-bundle.crt"
+    bundle = _profile(context) / "etc/ssl/certs/ca-bundle.crt"
     if bundle.is_file():
         environment.update(
             SSL_CERT_FILE=str(bundle),
@@ -112,7 +117,7 @@ def configure(repo: Path, journal: OperationJournal, *, enabled: bool, environ=N
     repo = repo.resolve()
     if not repo.is_relative_to(context.home):
         raise ValueError("nightly checkout must be inside HOME")
-    if not (context.home / ".nix-profile/bin/python3").is_file():
+    if not (_profile(context) / "bin/python3").is_file():
         raise ValueError("install the Nix profile before scheduling updates")
     state = read_state(root / "schedule.json")
     phase = phase_of(state)

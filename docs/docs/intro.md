@@ -17,20 +17,31 @@ cd dotfiles
 ./bootstrap.sh
 ```
 
-The bootstrapper loads Nix, enters the default development shell (from a saved
-copy when one is current), and invokes the locked Python CLI. Without the saved
-copy it runs:
+Bootstrap uses Nix Python 3.13 to run setup from this checkout. A full install
+waits for verification. Use `./bootstrap.sh plan` to preview the role and links.
 
-```bash
-nix develop --no-write-lock-file .#default --command uv run --locked python -m dotfiles_setup install
-```
+| Role | Automatic selection | Tools |
+| --- | --- | --- |
+| minimal | Linux or WSL with at most 2 GiB of memory, even with a desktop | Fish, Starship, direnv, zoxide, fzf, ripgrep, Git, Neovim, tmux, Python and uv |
+| workstation | Apple Silicon macOS, other WSL or Linux desktops | Core and infrastructure tools, Rust, Node, Zed and media tools |
+| server | Other headless Linux hosts | Fish, Git, Neovim, tmux, monitoring and infrastructure tools |
 
-By default, installation adds the repository Nix profile element, or upgrades
-it when `flake.nix`, `flake.lock`, or the checkout path changed since the last
-successful add or upgrade (otherwise it reports the element as current;
-`./bootstrap.sh profile` always upgrades). It then links managed configuration, prepares Rust tooling, and runs verification. Existing
-configuration files are backed up before they are replaced by managed links.
-Interactive Bash and zsh handoff to Fish is deliberately opt-in:
+First-time Linux detection uses the smaller of total RAM and any finite memory
+limit visible at the cgroup mount root. Free memory and swap do not affect the
+choice. If neither is available, setup uses the usual desktop and WSL checks.
+Conflicting desktop and server signals above the threshold require an explicit choice.
+
+Preview with `./bootstrap.sh plan --role minimal`. Run `./bootstrap.sh install --role minimal`
+to override a saved role. The other choices are `server` and `workstation`.
+A verified choice persists across SSH sessions, reinstalls and scheduled updates.
+Switching leaves the old user profile and other package managers intact.
+
+Minimal uses the stable Nix input and requests one local build job, one build
+core and one substitution at a time. These limits reduce concurrent work.
+Nix evaluation can still require significant memory on small machines.
+
+Start Fish with `"${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/current/bin/fish" -l`.
+To start Fish from interactive Bash or zsh sessions, opt in during installation.
 
 ```bash
 ./bootstrap.sh install --shell-handoff
@@ -66,7 +77,6 @@ I personally test the dotfiles on these Operating Systems:
 | Platform | Tested version | How it is tested |
 |----------|----------------|------------------|
 | macOS (Apple Silicon) | 15 | Weekly and manual CI acceptance |
-| macOS (Intel) | 15 | Manual CI acceptance |
 | Ubuntu | 24.04 | Docker acceptance on every pull request |
 | Fedora | 45 | Docker acceptance on every pull request |
 
@@ -143,10 +153,12 @@ development shell, managed links resolve to the repository sources for the
 current platform, and Codex configuration remains a regular machine-local
 file. The `install` workflow always runs strict verification last.
 
-The repository pins Rust and rust-analyzer in `rust-toolchain.toml`.
-`./bootstrap.sh rustup` installs that exact toolchain without changing the
-user's global rustup default; strict verification resolves rust-analyzer with
-the pinned toolchain explicitly.
+The workstation gets Rust, Cargo, Clippy, rustfmt and rust-analyzer from
+locked nixpkgs. Explicit toolchain files, `+toolchain` arguments and
+`RUSTUP_TOOLCHAIN` select rustup. The repository's own
+`rust-toolchain.toml` remains an explicit project override. Use
+`./bootstrap.sh rustup` only to prepare that project toolchain. Servers do
+not require Rust.
 
 Pull-request validation consumes pinned GitHub Action commits and Docker image
 manifest digests. Scheduled/manual freshness checks use current upstream tags
@@ -165,9 +177,8 @@ make uninstall               # Remove managed links after confirmation
 make uninstall-dry           # Preview managed-link removal
 ```
 
-Each setup target has a direct `./bootstrap.sh <command>` equivalent. The
-bridge consistently enters the Nix dev environment and runs `uv run --locked`;
-use it rather than calling project modules from an arbitrary host Python.
+Setup commands use the dedicated runtime. Only development needs a dev shell.
+
 `./bootstrap.sh --run <command>` runs any command in that environment. The
 environment is saved under `${XDG_CACHE_HOME:-~/.cache}/dotfiles/dev-env`; set
 `DOTFILES_BOOTSTRAP_DEV_CACHE=0` to skip it, or delete that directory if it
@@ -186,10 +197,30 @@ make test        # Alias for make test-pre
 
 ### Roll Back
 
-`nix profile rollback` restores a previous Nix profile generation. Managed
-links save pre-existing paths with timestamped backup names, and rerunning
-`make link` or `./bootstrap.sh link` is safe. Tag a known-good repository
-revision before a broader migration to retain a straightforward source rollback.
+Setup takes the per-user lock and inspects any interrupted operation. It
+builds a candidate with the locked inputs, checks its tools, switches a private
+profile, applies the managed links and verifies the result. A matching role,
+checkout, system, input fingerprint and store path let it skip the build.
+Configuration stays linked to this checkout.
+
+```bash
+./bootstrap.sh status
+./bootstrap.sh history
+./bootstrap.sh verify
+./bootstrap.sh rollback
+```
+
+Each successful build has a store root and receipt under
+`${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/generations`. The `current`
+link selects one. Rollback switches packages to the previous verified
+generation and checks the result. It preserves Git edits, lockfiles, other
+profile entries and local state. Installing again reconciles the checkout.
+
+Retry an interrupted install with `./bootstrap.sh install`. Setup can undo
+journaled changes when their identities still match. If a destination or backup
+changed, inspect `./bootstrap.sh recover` before proceeding. A failed upgrade
+returns failure even when the previous tools were restored.
+
 Link setup records each destination's prior identity and stops when a recheck
 detects a change before replacement.
 

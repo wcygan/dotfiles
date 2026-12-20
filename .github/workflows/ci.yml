@@ -221,7 +221,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/docker-layers
-          key: docker-layers-${{ matrix.distro }}-${{ hashFiles(format('Dockerfile.{0}', matrix.distro), 'flake.nix', 'flake.lock', 'rust-toolchain.toml') }}
+          key: docker-layers-${{ matrix.distro }}-${{ hashFiles(format('Dockerfile.{0}', matrix.distro), 'flake.nix', 'flake.lock', 'nix/**/*.nix', 'rust-toolchain.toml') }}
 
       - name: Configure Docker Buildx for the Ubuntu archive
         if: steps.inputs.outputs.skip != 'true' && (steps.layers.outputs.cache-hit == 'true' || env.SEED_DOCKER_CACHE == 'true')

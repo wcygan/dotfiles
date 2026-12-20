@@ -3,7 +3,7 @@
 # Custom keybindings for Fish shell
 
 # Only set keybindings in interactive mode
-status is-interactive; or exit
+status is-interactive; or return
 
 # Option+Backspace: Delete word backward (macOS standard behavior)
 # macOS terminals typically send \e\b or \e\x7f for Option+Backspace

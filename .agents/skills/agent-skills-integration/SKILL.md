@@ -23,7 +23,7 @@ skills live in this repository's `.agents/skills/`. Use
   A pinned reinstall preserves the lock even when newer releases exist.
 - **Install or publish work from a provider checkout.** Inspect
   `git status --short` in both repositories. Read the provider's
-  `.agents/skills/really-fast-reinstall/SKILL.md`. Get the go-ahead for
+  `AGENTS.md` and review its `justfile`. Get the go-ahead for
   `just install` there, disclosing any other pending provider work included
   in the commit. It installs the checkout, archives retired provider skills,
   pins dotfiles, and pushes both repositories. Use `just install --wait` when

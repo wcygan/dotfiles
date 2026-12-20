@@ -25,7 +25,7 @@ help:
 	@echo "  make link                    - Link managed configuration"
 	@echo "  make link-dry                - Preview managed configuration links"
 	@echo "  make git-user                - Configure the local Git identity"
-	@echo "  make setup-rustup-components - Configure rust-analyzer"
+	@echo "  make setup-rustup-components - Prepare the optional project rustup pin"
 	@echo "  make setup-shell-handoff     - Configure Bash/zsh to launch Fish"
 	@echo "  make uninstall               - Remove managed links (asks for confirmation)"
 	@echo "  make doctor                  - Run setup diagnostics"
@@ -33,7 +33,7 @@ help:
 	@echo "  make latest                  - git pull --rebase, then install"
 	@echo "  make update                  - Update flake.lock, then the profile"
 	@echo "  make nightly-status          - Show the nightly updater (also nightly-enable, nightly-disable)"
-	@echo "  make clean                   - Delete old Nix generations and collect garbage"
+	@echo "  make clean                   - Clean Nix profiles (private role roots remain)"
 	@echo ""
 	@echo "Validation:"
 	@echo "  make test                    - Run the locked Python test suite in the Nix dev shell"
@@ -41,7 +41,7 @@ help:
 	@echo "  make test-eval               - Evaluate all declared flake systems without building"
 	@echo "  make test-linux              - Tests, install twice, doctor, verify in an Ubuntu container"
 	@echo "  make test-docker             - Install twice, doctor, verify on Ubuntu and Fedora"
-	@echo "  make test-macos              - Run install twice in an isolated macOS HOME"
+	@echo "  make test-macos              - Exercise both roles and rollback in an isolated HOME"
 	@echo "  make test-macos-vm           - Run install twice in an ephemeral Tart macOS VM"
 	@echo "  make docs-build              - Install and build documentation reproducibly"
 	@echo "  make docs                    - Serve the documentation site locally"
@@ -103,8 +103,10 @@ test-shell:
 	@$(UV_RUN) pytest tests/test_shell_handoff.py tests/test_fish_config.py
 
 test-syntax:
+	@sh -n src/dotfiles_setup/embedded.sh
+	@bash -n src/dotfiles_setup/constrained-build.sh
 	@bash -n bootstrap.sh config/shell-nix.sh
-	@$(NIX_DEV) bash -c 'for file in config/fish/config.fish config/fish/conf.d/*.fish config/fish/functions/*.fish; do fish --no-execute "$$file" || exit; done'
+	@$(NIX_DEV) bash -c 'for file in config/embedded/init.fish config/fish/config.fish config/fish/conf.d/*.fish config/fish/functions/*.fish; do fish --no-execute "$$file" || exit; done'
 	@make --dry-run help >/dev/null
 
 test-eval:

@@ -16,7 +16,7 @@ function which-version --description 'Show which version of a command will be us
     echo "Active: $cmd_path"
 
     # Check source
-    if string match -q "*/nix/*" $cmd_path; or string match -q "*/.nix-profile/*" $cmd_path
+    if string match -q "*/nix/*" $cmd_path; or string match -q "*/.nix-profile/*" $cmd_path; or string match -q "*/dotfiles/current/bin/*" $cmd_path
         echo "Source: Nix package"
     else if string match -q "*/opt/homebrew/*" $cmd_path; or string match -q "*/usr/local/*" $cmd_path
         echo "Source: Homebrew"

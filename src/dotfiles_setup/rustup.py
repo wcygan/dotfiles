@@ -171,7 +171,13 @@ def _rustup_path(
 ) -> str | None:
     if which is not None:
         return which("rustup")
+    from dotfiles_setup.generations import Generations
+
     try:
+        generations = Generations(repo_root, os.environ if environment is None else environment)
+        if profile_loader is None and generations.active():
+            return_value = generations.element().executable("rustup")
+            return str(return_value) if return_value else None
         inventory = (
             list_profile_elements(environment=environment)
             if profile_loader is None

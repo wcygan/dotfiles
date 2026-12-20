@@ -9,9 +9,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from dotfiles_setup.generations import Generations
 from dotfiles_setup.links import link_config
 from dotfiles_setup.locking import mutation_lock
-from dotfiles_setup.manifest import OperationJournal
+from dotfiles_setup.manifest import ManifestRepository, OperationJournal
 from dotfiles_setup.nix_profile import ensure_profile
 from dotfiles_setup.paths import UserPathContext
 from dotfiles_setup.recovery import run_recovery
@@ -249,6 +250,7 @@ def _install_results(
     repo_root: Path,
     journal: OperationJournal,
     *,
+    managed: bool,
     shell_handoff: bool,
     environ: Mapping[str, str],
     output: Output,
@@ -281,6 +283,8 @@ def _install_results(
         ("links", install_links),
         ("rustup", lambda: setup_rustup(repo_root, environment=environ, skip_when_current=True)),
     ]
+    if managed:
+        operations = [("links", install_links)]
     if shell_handoff:
         operations.append(("shell-handoff", lambda: configure_shell_handoff(
             home=context.home, shell=environ.get("SHELL", ""), journal=journal
@@ -296,11 +300,11 @@ def _install_results(
     for name, operation in operations:
         if failed is None:
             result = _run_operation(name, operation)
-            if result.succeeded:
+            if result.succeeded and not managed:
                 # A finished step stands on its own: a later failure is retried
                 # by rerunning install, not undone by recovery.
                 journal.settle_applied_entries()
-            else:
+            elif not result.succeeded:
                 failed = name
         else:
             reason = "required setup failed"
@@ -321,6 +325,7 @@ def _install_results(
 def run_install(
     repo_root: Path,
     *,
+    role: str | None = None,
     shell_handoff: bool = False,
     environ: Mapping[str, str] | None = None,
     output: Output = print,
@@ -337,16 +342,49 @@ def run_install(
     exit_code = 1
     try:
         with mutation_lock("install", environ=values):
+            generations = Generations(repo_root, values)
+            candidate = None
             try:
+                if role:
+                    pending = ManifestRepository.from_environment(values).pending()
+                    if pending:
+                        if (pending.data["command"] != "install"
+                                or pending.data["repository_root"] != str(repo_root.resolve())
+                                or "role" not in pending.data):
+                            raise ValueError("Inspect the interrupted operation with recover")
+                        if role not in ("auto", pending.data["role"]):
+                            raise ValueError("Retry the interrupted role before switching")
+                        role = pending.data["role"]
+                        if pending.data.get("target") != generations.identity():
+                            raise ValueError("Inputs changed after interruption. Inspect recover.")
+                        run_recovery(environ=values, apply=True, yes=True, output=output)
+                    generations.restore()
+                    requested = None if role == "auto" else role
+                    selected, reason, build = generations.plan(requested)
+                    output(f"[PLAN] {selected} ({reason})")
+                    if build:
+                        output("[BUILD] Preparing and validating the complete environment")
+                        candidate = generations.build(selected, reason)
+                    else:
+                        output("[CURRENT] Reusing the installed generation")
                 journal = OperationJournal("install", repo_root, environ=values)
+                if role:
+                    journal.data["role"] = selected
+                    journal.data["target"] = generations.identity()
                 journal.transition("applying")
+                if candidate:
+                    output("[ACTIVATE] Switching profile")
+                    generations.activate(candidate)
                 results, exit_code = _install_results(
                     repo_root,
                     journal,
+                    managed=bool(role),
                     shell_handoff=shell_handoff,
                     environ=values,
                     output=output,
                 )
+                if role and not exit_code and not generations.matches(selected):
+                    raise ValueError("Inputs changed during verification")
                 output(_timing_summary(results, startup, time.monotonic() - started))
                 if journal.state not in _TERMINAL_FAILURE_STATES:
                     # A failed journal is upgraded to recovery-needed while any
@@ -358,6 +396,10 @@ def run_install(
                     journal.transition("failed" if step_failed else "completed")
                 if journal.state in _TERMINAL_FAILURE_STATES:
                     exit_code = 1 if exit_code == 0 else exit_code
+                if role and not exit_code:
+                    if candidate:
+                        generations.finish(candidate)
+                    output(f"[READY] {selected}")
             except KeyboardInterrupt:
                 if journal is not None:
                     _checkpoint_interrupt(journal, output)
@@ -366,6 +408,17 @@ def run_install(
                 primary_error = error
                 if journal is not None:
                     journal_errors = _checkpoint_failure(journal)
+            finally:
+                if role and journal and (
+                    exit_code or primary_error or generations.pending.exists()
+                ):
+                    generations.restore()
+                    if journal.state == "recovery-needed":
+                        run_recovery(environ=values, apply=True, yes=True, output=output)
+                    if generations.active():
+                        restored = run_verify(repo_root, environ=values, output=output)
+                        outcome = "failed" if restored else "passed"
+                        output(f"Restored profile verification {outcome}")
     except Exception as error:  # noqa: BLE001 - install boundary owns terminal-state policy
         if primary_error is None:
             primary_error = error

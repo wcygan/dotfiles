@@ -253,3 +253,55 @@ def test_block_state_distinguishes_absent_current_and_stale() -> None:
         is ShellBlockState.CURRENT
     )
     assert _block_state(f"{header}\nold\n", marker, content) is ShellBlockState.STALE
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_ssh_path_precedes_early_return_without_changing_local_shell(
+    tmp_path: Path, custom: bool,
+) -> None:
+    import subprocess
+
+    rc = tmp_path / ".bashrc"
+    original = 'case $- in *i*) ;; *) return ;; esac\necho interactive-only\n'
+    rc.write_text(original)
+    state = tmp_path / ("custom state" if custom else ".local/state")
+    active = state / "dotfiles/current/bin"
+    legacy = tmp_path / ".nix-profile/bin"
+    legacy.mkdir(parents=True)
+    (legacy / "rg").touch(mode=0o755)
+    first = configure_shell_handoff(home=tmp_path, ssh_path_only=True, backup_timestamp=42)
+    assert first.updated_files == (rc,)
+    assert first.backups[0].read_text() == original
+    assert rc.read_text().endswith(original)
+    assert not configure_shell_handoff(home=tmp_path, ssh_path_only=True).updated_files
+
+    def resolve(remote: bool) -> str:
+        env = {"HOME": str(tmp_path), "PATH": f"{legacy}:/bin:/usr/bin"}
+        if remote:
+            env["SSH_CONNECTION"] = "test"
+        env["XDG_STATE_HOME"] = str(state) if custom else "relative"
+        result = subprocess.run(
+            ["bash", "--norc", "-c", '. ~/.bashrc; . ~/.bashrc; command -v rg; echo "$PATH"'],
+            env=env, capture_output=True, text=True, check=True,
+        )
+        assert not result.stderr
+        return result.stdout
+
+    fallback = f"{legacy}/rg\n{legacy}:/bin:/usr/bin\n"
+    assert resolve(True) == fallback
+    active.mkdir(parents=True)
+    (active / "rg").touch(mode=0o755)
+    assert resolve(False) == fallback
+    assert resolve(True) == f"{active}/rg\n{active}:{legacy}:/bin:/usr/bin\n"
+    configure_shell_handoff(home=tmp_path, shell="bash")
+    assert rc.read_text().count("BEGIN DOTFILES:SSH_PATH") == 1
+    assert resolve(True).startswith(f"{active}/rg\n")
+
+
+def test_ssh_path_preserves_edited_prefix(tmp_path: Path) -> None:
+    rc = tmp_path / ".bashrc"
+    edited = "# BEGIN DOTFILES:SSH_PATH\necho customized\n"
+    rc.write_text(edited)
+    with pytest.raises(ShellHandoffError, match="Edited"):
+        configure_shell_handoff(home=tmp_path, ssh_path_only=True)
+    assert rc.read_text() == edited

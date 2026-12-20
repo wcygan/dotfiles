@@ -35,14 +35,9 @@ Success:
 
 - exit 0
 - `macOS isolated acceptance passed`
-- the pytest summary before the install reports no failures (589 passed,
-  1 skipped on 2026-11-29)
-- the second install reports `Nix profile element is current` and does not
-  upgrade the profile
-- strict verify prints no `[FAIL]` (23 `[PASS]` lines on 2026-11-29: profile
-  origin, profile tools, Python, rust-analyzer, and one per managed link; the
-  isolated HOME has no nightly scheduler line)
-- `git diff --exit-code` on the lockfiles succeeds
+- the second install reuses the current generation
+- switching to server then rolling back restores the original workstation
+- strict verification passes and all lockfile bytes match the starting checkout
 
 Cleanup check. The temp tree is created by `tempfile.mkdtemp`, so it lives under
 `$TMPDIR` (`/var/folders/...` on macOS), not `/tmp`:
@@ -182,41 +177,16 @@ it only with approval, then rerun the audit.
 
 ## 6. Interrupted install and recovery
 
-Drives the real `install` and `recover` CLI entry points, link step, journal,
-and recovery in a temporary HOME/XDG/CODEX tree. The Nix profile, rustup, and
-strict verify steps are stubs so a failure can be injected at each boundary;
-this journey does not touch the host profile or the network.
+Run the isolated generation, crash sweep and transaction tests together.
 
 ```sh
 ./bootstrap.sh --run env PYTHONPATH=src uv run --locked python tests/recovery_journey.py
 ```
 
-`--keep` retains the temp tree and prints its path.
-
-It runs three cases:
-
-| Case | Expected |
-|---|---|
-| Ctrl-C during the profile step | install interrupted, `nothing needs recovery`, journal `failed`, `recover` finds nothing, rerun succeeds |
-| rustup fails after links applied on a fresh HOME | install exits 1, links kept, journal `failed`, `recover` finds nothing, rerun succeeds |
-| Ctrl-C in the middle of the link batch | journal `recovery-needed`, next install refused, `recover` lists entries, `recover --apply --yes` completes, install then succeeds |
-
-Success: exit 0, `recovery journey passed`, and no `[FAIL]` line.
-
-Cleanup check:
-
-```sh
-find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'dotfiles-recovery-journey-*' | grep . || echo "no journey temp trees"
-```
-
-The injected Ctrl-C is a raised `KeyboardInterrupt`. To check that a real
-signal reaches Python through `bootstrap.sh`, `nix`, and `uv`, start
-`./bootstrap.sh install` in an isolated HOME (reuse `isolated_environment` from
-`tests/macos_e2e.py`) in its own process group, send `SIGINT` to the group
-after the dev environment is ready, and expect exit 130, the
-`Install interrupted; nothing needs recovery` line, and journal `failed`. On
-2026-11-29 a signal at 6s matched; one at 3s arrived before Python started
-and wrote no journal, which is also correct.
+The suite exercises interruption during link changes, a hard stop during a
+profile switch, failed verification, changed destinations and safe retries.
+It uses disposable homes and simulated Nix outputs. Expect exit zero and
+`recovery journey passed`. The runner removes its tree unless given `--keep`.
 
 ## Evidence Checklist
 

@@ -41,10 +41,7 @@ FROM base AS prewarm
 COPY --chown=tester:tester flake.nix flake.lock rust-toolchain.toml ./
 
 RUN nix --extra-experimental-features "nix-command flakes" \
-      build --no-link --no-write-lock-file .#default && \
-    nix --extra-experimental-features "nix-command flakes" \
-      develop --no-write-lock-file .#default \
-      --command rustup toolchain install --no-self-update
+      build --no-link --no-write-lock-file .#minimal .#server .#workstation .#setup
 
 FROM ${INSTALL_BASE} AS acceptance
 
@@ -67,6 +64,7 @@ RUN <<'SMOKE'
 #!/bin/bash -l
 set -eu
 export TERM=xterm-256color
+export PATH="$HOME/.local/state/dotfiles/current/bin:$PATH"
 test "$(id -un)" = tester
 test -d /home/tester/app
 test -f config/fish/config.fish
@@ -79,6 +77,14 @@ command -v rg
 command -v nvim
 fish --private --interactive --command \
   'functions -q nix-try; and functions -q __direnv_export_eval; and set -q NIX_CONFIG'
+./bootstrap.sh install --role minimal
+current="$HOME/.local/state/dotfiles/current"
+minimal=$(readlink "$current")
+test -x "$current/bin/zoxide"
+test ! -e "$current/bin/talosctl"
+./bootstrap.sh install
+test "$(readlink "$current")" = "$minimal"
+./bootstrap.sh verify
 SMOKE
 
 CMD ["/bin/bash"]

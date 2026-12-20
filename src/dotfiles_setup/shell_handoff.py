@@ -23,8 +23,26 @@ from dotfiles_setup.scoped_file_input import (
 
 _SETUP_SOURCE = "Python shell-handoff setup"
 
+# Bash reads .bashrc for sshd commands, but distro startup files commonly
+# return at the first noninteractive check. Never emit output or exec Fish here.
+_SSH_BEGIN = "# BEGIN DOTFILES:SSH_PATH"
+_SSH_PATH = _SSH_BEGIN + """
+if [[ $- != *i* && -n ${SSH_CONNECTION:-${SSH_CLIENT:-}} ]]; then
+  case ${XDG_STATE_HOME:-} in
+    /*) _dotfiles_bin="$XDG_STATE_HOME/dotfiles/current/bin" ;;
+    *)  _dotfiles_bin="$HOME/.local/state/dotfiles/current/bin" ;;
+  esac
+  if [[ -d "$_dotfiles_bin" && ${PATH%%:*} != "$_dotfiles_bin" ]]; then
+    export PATH="$_dotfiles_bin:$PATH"
+  fi
+  unset _dotfiles_bin
+fi
+# END DOTFILES:SSH_PATH
+"""
+
 _BASH_EXEC_FISH = """
 if case $- in *i*) true;; *) false;; esac && [ -t 1 ]; then
+  export PATH="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/current/bin:$PATH"
   if command -v fish >/dev/null 2>&1; then
     exec fish -l
   fi
@@ -47,7 +65,8 @@ fi
 """
 _ZSHENV_PATH = (
     "\n"
-    'export PATH="$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:'
+    'export PATH="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/current/bin:'
+    '$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:'
     '/opt/homebrew/bin:$HOME/.cargo/bin:$HOME/go/bin:$HOME/.local/bin:$PATH"'
 )
 
@@ -73,6 +92,7 @@ def configure_shell_handoff(
     *,
     home: Path | None = None,
     shell: str | None = None,
+    ssh_path_only: bool = False,
     backup_timestamp: int | None = None,
     journal: OperationJournal | None = None,
 ) -> ShellHandoffResult:
@@ -83,7 +103,11 @@ def configure_shell_handoff(
     input is requested.
     """
     home_directory = UserPathContext.from_environment(home=home).home
-    requested = _requested_shell_blocks(home_directory, shell)
+    requested = (
+        {home_directory / ".bashrc": []}
+        if ssh_path_only
+        else _requested_shell_blocks(home_directory, shell)
+    )
     plans = _plan_shell_files(requested, home_directory)
     mutations = tuple(
         FileMutation(
@@ -227,6 +251,12 @@ def _plan_shell_files(
                 updated += f"\n{_block_header(marker)}\n{content}\n"
             elif state is ShellBlockState.STALE:
                 updated = _replace_block(updated, marker, content)
+        if visible_path == home / ".bashrc":
+            # A separate bounded marker avoids treating the user's rc as block content.
+            remainder = updated.removeprefix(_SSH_PATH)
+            if _SSH_BEGIN in remainder or "# END DOTFILES:SSH_PATH" in remainder:
+                raise ShellHandoffError(f"Edited or misplaced SSH PATH block in {visible_path}")
+            updated = _SSH_PATH + remainder
         if updated == existing:
             continue
         ancestor = effective_path.parent

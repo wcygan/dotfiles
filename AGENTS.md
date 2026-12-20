@@ -1,112 +1,92 @@
-# AGENTS.md
+# Dotfiles
 
-## Mission
+Make it easy to rebuild a working environment on a fresh machine, edit
+configuration in one place, and recover from an interrupted setup without
+losing local work.
 
-Provide reproducible tools with Nix and portable, editable configuration through
-repository-owned links. Keep Home Manager out of scope and preserve fast
-onboarding, deterministic CI, and straightforward rollback.
+Choose the design. Look for steps people have to remember. Can one change
+eliminate an entire troubleshooting procedure? Merge duplicate code,
+fix related problems within scope, and list each change in the handoff.
 
-This codebase is yours: what it's for and how it's built are your call, and
-you'll keep building on it. Merge duplicated code and fix related problems you
-find instead of only reporting them, within the Invariants and Change Contract
-below, and list every such change in the handoff.
+Keep onboarding fast, CI deterministic, and rollback straightforward.
+Nix supplies reproducible tools. Repository links keep configuration
+portable and editable. Home Manager stays out of scope.
 
-## Route Before Acting
+## Change the source of truth
 
-- **Repository operations:** You **must** use `$dotfiles-operations` for setup,
-  installation, verification, recovery, Nix/profile maintenance, managed links,
-  CI, Docker, macOS acceptance, or repository-wide changes. Read its relevant
-  references before acting; keep it active alongside every more specific route.
-- **Agent skills:** For reusable-skill source, catalog pins, user-scope
-  installation, verification, collisions, stale copies, or recovery, you
-  **must** also use `$agent-skills-integration`.
-- **Application configuration:** Route Fish, Ghostty, lazygit, Neovim,
-  Rex, Starship, Zed, and Zellij changes through `$config-change` and its selected
-  focused skill. Edit the repository source in `config/**`; change a host
-  destination only through the managed-link workflow.
-- **Nix input updates:** Use `$nix-update` for any `flake.lock` update; use
-  `$nix-manager` for Nix mechanics. A package-list change is not an input update.
-- **User questions:** Use `request_user_input` for structured questions when the tool is available.
+Before editing, read the nearest instructions, run `git status --short`,
+and compare the owning source with the relevant live state. Preserve
+unrelated work. Change the source and use its supported operation.
+Never patch a managed destination directly.
 
-When more than one route applies, use every matching skill. Do not replace the
-repository-operation contract with a focused configuration or provider skill.
+| What changes | Where it belongs |
+| --- | --- |
+| Packages | `flake.nix` |
+| Portable configuration | `config/**` |
+| Managed destinations | `src/dotfiles_setup/links.py` |
+| Setup behavior | `src/dotfiles_setup/**` behind `bootstrap.sh`, the only root setup shell entry point |
+| Project skills | `.agents/skills/**` |
+| Reusable skills | `wcygan/agent-skills` owns the source. Dotfiles owns integration and the exact pin in `agent-skills.lock.toml`. |
 
-## Agent skills: ownership and flow
+Keep secrets, credentials, Git identity values, and mutable application
+state on the machine. Avoid host-specific paths in the repository.
 
-- Edit reusable skills in `wcygan/agent-skills` and project-only skills in
-  `.agents/skills/**`. Dotfiles owns the exact consumer pin and integration.
-- To install changes from a sibling provider checkout, get approval for
-  `just install` there. It installs the catalog, updates the dotfiles pin,
-  and commits and pushes in both repositories. For a pinned reinstall, follow
-  [$agent-skills-integration](.agents/skills/agent-skills-integration/SKILL.md)
-  and the [pinned skills runbook](.agents/skills/dotfiles-operations/references/operations.md#pinned-global-agent-skills).
-- Audit either installation with the read-only
-  `./bootstrap.sh agent-skills --check`. Get explicit approval for pruning,
-  a full reset, or recovery apply.
+## Use every applicable skill before acting
 
-## Writing and repeated UI text
+- Use `$dotfiles-operations` for setup, installation, verification, recovery,
+  Nix and profile maintenance, managed links, CI, Docker, macOS acceptance,
+  and repository-wide changes. Read its relevant references and keep it
+  active alongside focused skills.
+- For reusable skill source, pins, installation, verification, collisions,
+  stale copies, or recovery, you **must** also use `$agent-skills-integration`.
+- For Fish, Ghostty, lazygit, Neovim, Rex, Starship, Zed, or Zellij, use
+  `$config-change` and its selected skill. Fish functions, aliases, and
+  abbreviations belong with `$fish-shell-config`.
+- Use `$nix-manager` for Nix mechanics and `$nix-update` for any
+  `flake.lock` update. Adding a package alone needs no input update.
+  See [README](README.md) for Nix installation and project nix-direnv use.
 
-Use `$write-clearly` for prose and repeated UI text. For feeds, cards, table
-summaries, notifications, or session titles, read its repeated-item guidance and
-review the collection together. Put distinguishing information early, use
-consistent structure and terminology within comparable groups, and make variation
-reflect meaningful differences. Preserve factual status, uncertainty, and mixed
-feedback; never imply progress, completion, or sentiment without evidence.
+## Know what needs approval
 
-Keep descriptive headings for explanations and action labels for controls. Check
-wrapping and truncation in the actual layout, and retain essential labels, units,
-constraints, and recovery guidance. Keep reusable writing rules in the provider
-skill rather than duplicating its checklist here.
+Read files and Git history, preview with `--dry-run`, and run these checks
+independently.
 
-## Invariants
+- Make targets `test-pre`, `test-local`, `test-shell`, `test-syntax`, `test-eval`,
+  `test-docker`, `test-linux`, `test-macos`, and `docs-build`.
+- `./bootstrap.sh` commands `doctor`, `verify`, `recover` without `--apply`,
+  and `agent-skills --check`.
 
-- `bootstrap.sh` is the only root setup shell entry point; operational behavior
-  lives in focused modules under `src/dotfiles_setup/**`.
-- Packages live in `flake.nix`, portable configuration in `config/**`, and
-  managed-destination inventory in `src/dotfiles_setup/links.py`. Project-only
-  skills live in `.agents/skills/**`; reusable skill source belongs in
-  `wcygan/agent-skills` and is consumed here only through its exact lock.
-- Setup is idempotent and preserves macOS, Ubuntu, Fedora, and Linux/WSL.
-  Platform-sensitive work requires evidence from the affected platform; Linux
-  or Docker results do not establish macOS compatibility.
-- Normal consumers preserve committed lockfiles. Only an explicit update task
-  may change `flake.lock`, `uv.lock`, `rust-toolchain.toml`, or
-  `agent-skills.lock.toml`. An approved provider install commits a changed
-  agent-skills pin.
-- Secrets, credentials, Git identity values, and mutable application state stay
-  machine-local. Repository paths and behavior remain portable across machines.
-- Breaking changes require focused tests and an entry in
-  `.agents/skills/dotfiles-operations/references/migrations.md`.
+Get explicit approval before any of the following actions. Approval covers
+only the named action. Use `request_user_input` for structured questions
+when available.
 
-## Change Contract
+- Committing, pushing, pulling, deploying, publishing, installing Nix, or
+  taking irreversible actions.
+- Changing any lockfile. Only explicit updates may change `flake.lock`,
+  `uv.lock`, `rust-toolchain.toml`, or `agent-skills.lock.toml`.
+- Running `./bootstrap.sh` with `install`, `profile`, `link`, `rustup`, `uninstall`,
+  `shell-handoff`, `git-user`, `nightly-schedule`, `recover --apply`, or
+  `agent-skills` without `--check`. Pruning and full resets need explicit approval.
 
-1. Inspect the nearest instructions, `git status --short`, authoritative source,
-   and live state relevant to the request before changing anything.
-2. Preserve unrelated work and change only the owning layer. Use a repository
-   source plus its supported operation instead of repairing a machine-local
-   destination directly.
-3. Run the narrowest focused check first, then every applicable gate in the
-   `$dotfiles-operations` validation matrix.
-4. Finish only when every changed invariant has evidence, unexpected lockfile
-   changes are absent, recovery state is understood, and the handoff reports
-   residual risk plus commit, push, and deployment status.
+In the sibling provider, approval for `just install` covers installing the
+catalog, updating the pin, and committing and pushing both repositories.
+Disclose all pending provider changes first. For a pinned reinstall follow
+the [pinned skills runbook](.agents/skills/dotfiles-operations/references/operations.md#pinned-global-agent-skills).
+Audit either install with `./bootstrap.sh agent-skills --check`.
 
-## Approvals
+## Prove it works
 
-These need no approval: reading files and Git history; the Make targets
-`test-pre`, `test-local`, `test-shell`, `test-syntax`, `test-eval`,
-`test-docker`, `test-linux`, `test-macos`, and `docs-build`; `./bootstrap.sh doctor`,
-`verify`, `recover` without `--apply`, and `agent-skills --check`; and any
-`--dry-run` preview.
+Check the failure a successful first run could hide. Would a second run
+change anything? Could recovery overwrite a file edited since the failure?
 
-Get a go-ahead first for: commit, push, pull, or deploy; a change to any
-lockfile; installing Nix; `./bootstrap.sh install`, `profile`, `link`,
-`rustup`, `uninstall`, `shell-handoff`, `git-user`, `nightly-schedule`,
-`agent-skills` without `--check`, and `recover --apply`. A go-ahead covers the
-action it names.
+Run the narrowest check first, then every applicable gate in the
+[validation matrix](.agents/skills/dotfiles-operations/references/operations.md#validation-matrix).
+Keep setup idempotent across macOS, Ubuntu, Fedora, and Linux/WSL.
+Verify platform-sensitive changes on each affected platform. Linux or
+Docker results cannot establish macOS compatibility.
 
-## References
-
-- Nix installation and per-project nix-direnv usage: `README.md`; Nix mechanics:
-  `$nix-manager`.
-- Fish functions, aliases, and abbreviations: `$fish-shell-config`.
+Breaking changes require focused tests and a
+[migration entry](.agents/skills/dotfiles-operations/references/migrations.md).
+Before finishing, check for unexpected lockfile changes and account for
+recovery state. Report evidence for each changed guarantee, remaining
+risks, and what was committed, pushed, or deployed.

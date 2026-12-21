@@ -30,6 +30,7 @@ function fix-paths --description 'Reset and rebuild PATH with correct priority'
 
     # Set the new PATH
     set -gx PATH $new_path
+    fish_add_path --path --append $HOME/.docker/bin
 
     echo "✅ PATH has been reset with correct priority:"
     echo ""

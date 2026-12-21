@@ -89,7 +89,7 @@ rex.action{
             term("agent", { initial_input = "codex -m gpt-6-luna\n" }),
             rex.layout.vertical(0.6,
               term("dev", {
-                command = { "/bin/zsh", "-lc", dev },
+                command = { "/bin/zsh", "-lc", 'cd -- "$1" || exit; ' .. dev, "blog-dev", repo },
                 shell = "none",
                 exit = { on_completion = false },
               }),

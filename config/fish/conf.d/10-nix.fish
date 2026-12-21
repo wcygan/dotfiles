@@ -23,6 +23,9 @@ fish_add_path --path --move --prepend "$profile/bin" $HOME/.nix-profile/bin \
   /nix/var/nix/profiles/default/bin $HOME/go/bin $HOME/.cargo/bin \
   $HOME/.tiup/bin $HOME/bin $HOME/.local/bin $HOME/.bun/bin $brew
 
+# Keep Docker Desktop credential helpers available after Nix and system tools.
+fish_add_path --path --append $HOME/.docker/bin
+
 set -g __dotfiles_hooks "$profile/share/dotfiles"
 
 # Set flake features at the process level (good default)

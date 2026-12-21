@@ -160,6 +160,28 @@ def test_fish_path_priorities_and_nix_defaults_are_preserved(tmp_path: Path, act
     assert repair_function.index("$HOME/.bun/bin") < repair_function.index("$HOME/.local/bin")
 
 
+@pytest.mark.parametrize("installed", [True, False])
+def test_docker_desktop_helpers_are_optional_and_last(tmp_path: Path, installed: bool) -> None:
+    home = tmp_path / "home with spaces"
+    helpers = home / ".docker/bin"
+    if installed:
+        helpers.mkdir(parents=True)
+    env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
+               __ETC_PROFILE_NIX_SOURCED="1")
+    for script in ("conf.d/10-nix.fish", "functions/fix-paths.fish"):
+        setup = "source $argv[1]; "
+        if script.startswith("functions/"):
+            setup += "fix-paths >/dev/null; "
+        result = subprocess.check_output(
+            ["fish", "--no-config", "-c", setup * 2 + r"string join \n $PATH",
+             str(FISH_ROOT / script)],
+            env=env, text=True,
+        ).splitlines()
+        assert result.count(str(helpers)) == int(installed)
+        if installed:
+            assert result[-1] == str(helpers)
+
+
 def test_direnv_uses_the_repository_flake() -> None:
     envrc = read_repo_file(".envrc")
     assert "use flake" in envrc

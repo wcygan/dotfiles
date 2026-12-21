@@ -27,6 +27,25 @@ def test_root_agent_instructions_use_live_progressive_disclosure() -> None:
     assert "## Migrations" not in agents
 
 
+def test_local_guides_resolve_without_harness_discovery() -> None:
+    skills = REPO_ROOT / ".agents/skills"
+    assert (REPO_ROOT / ".claude/skills").samefile(skills)
+    root = REPO_ROOT / "AGENTS.md"
+    for name in re.findall(r"`\$([a-z][a-z0-9-]*)`", root.read_text()):
+        assert (skills / name / "SKILL.md").is_file(), name
+
+    for entry in skills.glob("*/SKILL.md"):
+        text = entry.read_text()
+        header = text.split("\n---", 1)[0]
+        assert f"name: {entry.parent.name}" in header.splitlines(), entry
+        assert re.search(r"^description: +\S", header, re.M), entry
+        # Follow local Markdown links, excluding examples in code blocks.
+        prose = re.sub(r"^```.*?^``` *$", "", text, flags=re.M | re.S)
+        for link in re.findall(r"\]\(([^#:)\s]+)(?:#[^)]*)?\)", prose):
+            target = (entry.parent / link).resolve()
+            assert target.is_relative_to(REPO_ROOT) and target.exists(), (entry, link)
+
+
 def test_agents_md_is_the_only_project_instruction_file() -> None:
     # Claude Code 2.1.277+ loads AGENTS.md itself, but only while no CLAUDE.md
     # exists anywhere in the project; one would also hide docs/AGENTS.md.

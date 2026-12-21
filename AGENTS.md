@@ -1,16 +1,13 @@
 # Dotfiles
 
-Make it easy to rebuild a working environment on a fresh machine, edit
-configuration in one place, and recover from an interrupted setup without
-losing local work.
+A fresh machine should reach a verified working environment from this
+checkout. A second run should preserve local work, even after an interrupted
+install. Nix supplies reproducible tools. Links keep configuration editable
+in one place. Home Manager stays out of scope.
 
-Choose the design. Look for steps people have to remember. Can one change
-eliminate an entire troubleshooting procedure? Merge duplicate code,
-fix related problems within scope, and list each change in the handoff.
-
-Keep onboarding fast, CI deterministic, and rollback straightforward.
-Nix supplies reproducible tools. Repository links keep configuration
-portable and editable. Home Manager stays out of scope.
+Choose the design. Look for manual troubleshooting steps that a better
+default or an earlier check could eliminate. Keep onboarding fast, CI
+deterministic and rollback straightforward. Fix related causes within scope.
 
 ## Change the source of truth
 
@@ -25,18 +22,25 @@ Never patch a managed destination directly.
 | Portable configuration | `config/**` |
 | Managed destinations | `src/dotfiles_setup/links.py` |
 | Setup behavior | `src/dotfiles_setup/**` behind `bootstrap.sh`, the only root setup shell entry point |
-| Project skills | `.agents/skills/**` |
+| Global agent instructions | `config/agents/AGENTS.md` and the managed destinations in `links.py` |
+| How to work in this checkout | This file and `.agents/skills/**` |
 | Reusable skills | `wcygan/agent-skills` owns the source. Dotfiles owns integration and the exact pin in `agent-skills.lock.toml`. |
 
 Keep secrets, credentials, Git identity values, and mutable application
 state on the machine. Avoid host-specific paths in the repository.
 
-## Use every applicable skill before acting
+## Read the applicable local guides before acting
+
+Resolve each named skill to `.agents/skills/<name>/SKILL.md` in this
+checkout. Open it directly if your harness doesn't advertise it. Keep
+project guidance here so clients share the same source. Claude Code's
+`.claude/skills` is a relative link to that directory. Add skills once.
 
 - Use `$dotfiles-operations` for setup, installation, verification, recovery,
   Nix and profile maintenance, managed links, CI, Docker, macOS acceptance,
   and repository-wide changes. Read its relevant references and keep it
   active alongside focused skills.
+- Use `$brainstorm-skills` for local skill design.
 - For reusable skill source, pins, installation, verification, collisions,
   stale copies, or recovery, you **must** also use `$agent-skills-integration`.
 - For Fish, Ghostty, lazygit, Neovim, Rex, Starship, Zed, or Zellij, use
@@ -45,6 +49,9 @@ state on the machine. Avoid host-specific paths in the repository.
 - Use `$nix-manager` for Nix mechanics and `$nix-update` for any
   `flake.lock` update. Adding a package alone needs no input update.
   See [README](README.md) for Nix installation and project nix-direnv use.
+
+For ignore rules and Prime Agent troubleshooting, see `$gitignore` and
+`$prime-agent` respectively.
 
 ## Know what needs approval
 
@@ -57,8 +64,8 @@ independently.
   and `agent-skills --check`.
 
 Get explicit approval before any of the following actions. Approval covers
-only the named action. Use `request_user_input` for structured questions
-when available.
+only the named action. Honor approval already given for that action.
+Use structured questions when the harness supports them.
 
 - Committing, pushing, pulling, deploying, publishing, installing Nix, or
   taking irreversible actions.
@@ -92,5 +99,5 @@ Docker results cannot establish macOS compatibility.
 Breaking changes require focused tests and a
 [migration entry](.agents/skills/dotfiles-operations/references/migrations.md).
 Before finishing, check for unexpected lockfile changes and account for
-recovery state. Report evidence for each changed guarantee, remaining
+recovery state. List each change, evidence for each guarantee, remaining
 risks, and what was committed, pushed, or deployed.

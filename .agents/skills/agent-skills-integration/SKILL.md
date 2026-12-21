@@ -1,6 +1,6 @@
 ---
 name: agent-skills-integration
-description: "Maintain the pinned agent-skills provider/consumer integration. Use when changing the external skill repository or pin, installing or verifying the Codex user catalog, troubleshooting skill collisions or recovery, or changing the dotfiles integration contract."
+description: Route reusable skill and global command requests, audit or refresh the shared catalog, and resolve pin, installation or discovery problems.
 ---
 
 # Agent Skills Integration
@@ -12,8 +12,13 @@ skills live in this repository's `.agents/skills/`. Use
 
 ## Choose the requested operation
 
+For an ambiguous refresh, compare the pin, installed revision and provider
+checkout. If restoring the pin and publishing edits would differ, resolve
+the intended revision before writing.
+
 - **Author or review a reusable skill.** Work in the provider checkout.
-  Source review and editing can proceed independently of installation.
+  Read its `AGENTS.md` and follow the catalog maintenance guide there.
+  An authoring request alone leaves installation and the pin unchanged.
 - **Audit the installed catalog.** Run `./bootstrap.sh agent-skills --check`.
   It reads the installed files and the pinned GitHub tree. Report the commit,
   count, destination, and any mismatch it identifies.
@@ -23,18 +28,23 @@ skills live in this repository's `.agents/skills/`. Use
   A pinned reinstall preserves the lock even when newer releases exist.
 - **Install or publish work from a provider checkout.** Inspect
   `git status --short` in both repositories. Read the provider's
-  `AGENTS.md` and review its `justfile`. Get the go-ahead for
-  `just install` there, disclosing any other pending provider work included
-  in the commit. It installs the checkout, archives retired provider skills,
-  pins dotfiles, and pushes both repositories. Use `just install --wait` when
-  the user wants publication confirmed. A default run starts its pushes in
-  the background. A requested GitHub-backed audit of the new pin can follow
-  once the provider commit reaches the remote.
+  `AGENTS.md` and follow its release procedure for `just install`.
+  Audit the resulting pin once both pushes reach the remote.
 - **Advance the pin without a provider checkout.** Resolve the requested
   provider revision and review the changes from the existing pin. With
   authorization to update the lock, set only its commit to the reviewed full
   lowercase 40-character SHA. When installation is also requested, run the
   pinned installer and audit the result. Commit and push only when authorized.
+
+## Separate installation from discovery
+
+The pinned audit verifies the shared installation. It cannot establish
+what a model sees. For discovery, use the provider's catalog maintenance
+guide and its harness checks. Compare resolved paths and versions before
+treating an alternate path as a second copy. A Claude link may point at
+the same files. A client may find every skill while missing the global
+instructions. Check the managed destinations in `src/dotfiles_setup/links.py`
+against `config/agents/AGENTS.md` independently.
 
 ## Collisions, stale copies, and recovery
 

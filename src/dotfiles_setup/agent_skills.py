@@ -372,7 +372,12 @@ def install_agent_skills(
     registry = _registry(run, which, environment)
     expected = registry.discover(lock)
     destination = _target_directory(lock, environment)
-    _reject_collisions(registry.list_shared(destination), expected, lock, destination)
+    installed = (
+        registry.list_shared(destination)
+        if _shared_directory_exists(lock, environment)
+        else ()
+    )
+    _reject_collisions(installed, expected, lock, destination)
     # Newer gh versions report shared destinations in the host inventory too.
     # These entries already passed shared-directory collision checks above.
     legacy = tuple(
@@ -381,7 +386,9 @@ def install_agent_skills(
     )
     _reject_conflicting_legacy_skills(legacy, expected, lock)
     if prune or reset:
-        _prune_retired_skills(registry, lock, expected, destination, environment, reset=reset)
+        _prune_retired_skills(
+            registry, lock, expected, destination, environment, installed, reset=reset
+        )
     registry.install(lock, destination)
     catalog = _accept_catalog(registry, lock, expected, destination)
     _accept_pinned_content(registry, lock, expected, catalog)
@@ -405,11 +412,13 @@ def _prune_retired_skills(
     expected: tuple[str, ...],
     destination: Path,
     environment: Mapping[str, str],
+    installed: Sequence[InstalledSkill],
     *,
     reset: bool = False,
 ) -> None:
     """Archive retired copies and trees with obsolete files before reinstalling."""
-    installed = registry.list_shared(destination)
+    if not installed:
+        return
     retired = (
         tuple(item for item in installed if item.name not in expected)
         if reset else _retired_skills(installed, expected, lock)
@@ -1284,6 +1293,36 @@ def _target_directory(lock: AgentSkillsLock, environment: Mapping[str, str]) -> 
         raise AgentSkillsError(
             "configured shared skill directory escapes the current home directory"
         ) from error
+
+
+def _shared_directory_exists(lock: AgentSkillsLock, environment: Mapping[str, str]) -> bool:
+    """Return whether the configured shared directory exists as a physical directory.
+
+    Inspects the unresolved path components inside HOME rather than the resolved
+    target so broken symlinks, symlinked ancestors, non-directory components,
+    and unreadable parents are refused instead of treated as an absent target.
+    """
+
+    home = UserPathContext.from_environment(environment).home
+    configured = home / lock.directory
+    current = home
+    for part in (None, *Path(lock.directory).parts):
+        if part is not None:
+            current = current / part
+        try:
+            metadata = current.lstat()
+        except FileNotFoundError:
+            return False
+        except OSError as error:
+            raise AgentSkillsError(
+                f"refusing force install: cannot inspect shared directory {configured}: {error}"
+            ) from error
+        if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
+            label = "shared directory" if current == configured else "shared directory parent"
+            raise AgentSkillsError(
+                f"refusing force install: {label} is not a physical directory: {current}"
+            )
+    return True
 
 
 def _legacy_cleanup_candidates(

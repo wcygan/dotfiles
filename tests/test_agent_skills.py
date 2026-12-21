@@ -264,7 +264,182 @@ def test_install_discovers_installs_and_verifies_with_gh(tmp_path: Path) -> None
         "wcygan/agent-skills", COMMIT, 2, home / ".agents" / "skills"
     )
     assert result.local_content_digest
-    assert list_count == 3
+    assert list_count == 2
+
+
+@pytest.mark.parametrize("parent_exists", [False, True])
+@pytest.mark.parametrize("mode", ["default", "prune", "reset"])
+def test_install_succeeds_on_fresh_host_when_shared_directory_is_absent(
+    tmp_path: Path,
+    parent_exists: bool,
+    mode: str,
+) -> None:
+    _write_lock(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    if parent_exists:
+        (home / ".agents").mkdir()
+    destination = home / ".agents" / "skills"
+    calls: list[list[str]] = []
+
+    def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        if command[1] == "api":
+            return _completed(command, stdout=_pinned_tree())
+        if command[1:3] == ["skill", "list"]:
+            if "--dir" in command:
+                if not destination.exists():
+                    return _completed(
+                        command,
+                        returncode=1,
+                        stderr=(
+                            "could not access directory: "
+                            f"stat {destination}: no such file or directory"
+                        ),
+                    )
+                return _completed(command, stdout=_installed(home))
+            return _completed(command, stdout="[]")
+        if "--all" in command:
+            _write_catalog(destination)
+            return _completed(command, stdout="Installed 2 skills\n")
+        return _catalog_response(command)
+
+    result = install_agent_skills(
+        tmp_path,
+        run=runner,
+        which=lambda _: "/bin/gh",
+        environ={"HOME": str(home)},
+        prune=mode == "prune",
+        reset=mode == "reset",
+    )
+
+    assert result == AgentSkillsResult("wcygan/agent-skills", COMMIT, 2, destination)
+    install_index = next(index for index, command in enumerate(calls) if "--all" in command)
+    dir_list_indices = [
+        index
+        for index, command in enumerate(calls)
+        if command[1:3] == ["skill", "list"] and "--dir" in command
+    ]
+    assert dir_list_indices == [install_index + 1]
+    assert not (home / ".local/state/dotfiles/agent-skills-archives").exists()
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected_message"),
+    [
+        ("broken_destination_symlink", "shared directory is not a physical directory"),
+        ("live_destination_symlink", "shared directory is not a physical directory"),
+        ("destination_file", "shared directory is not a physical directory"),
+        ("broken_parent_symlink", "shared directory parent is not a physical directory"),
+        ("live_parent_symlink", "shared directory parent is not a physical directory"),
+        ("parent_file", "shared directory parent is not a physical directory"),
+    ],
+)
+def test_install_refuses_broken_symlink_and_unsafe_shared_directory_paths(
+    tmp_path: Path,
+    kind: str,
+    expected_message: str,
+) -> None:
+    _write_lock(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    parent = home / ".agents"
+    destination = parent / "skills"
+    if kind == "broken_destination_symlink":
+        parent.mkdir()
+        destination.symlink_to("missing")
+    elif kind == "live_destination_symlink":
+        parent.mkdir()
+        real_target = home / "real-skills"
+        real_target.mkdir()
+        destination.symlink_to(real_target, target_is_directory=True)
+    elif kind == "destination_file":
+        parent.mkdir()
+        destination.write_text("not a directory\n")
+    elif kind == "broken_parent_symlink":
+        parent.symlink_to("missing-parent")
+    elif kind == "live_parent_symlink":
+        real_parent = home / "real-agents"
+        real_parent.mkdir()
+        parent.symlink_to(real_parent, target_is_directory=True)
+    else:
+        parent.write_text("not a directory\n")
+    calls: list[list[str]] = []
+
+    def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        return _catalog_response(command)
+
+    with pytest.raises(AgentSkillsError, match=expected_message):
+        install_agent_skills(
+            tmp_path,
+            run=runner,
+            which=lambda _: "/bin/gh",
+            environ={"HOME": str(home)},
+        )
+
+    assert not any("--dir" in command for command in calls)
+    assert not any("--all" in command for command in calls)
+
+
+def test_install_refuses_unreadable_shared_directory_parent(tmp_path: Path) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("root bypasses directory search permission checks")
+    _write_lock(tmp_path)
+    home = tmp_path / "home"
+    parent = home / ".agents"
+    parent.mkdir(parents=True)
+    parent.chmod(0o000)
+    calls: list[list[str]] = []
+
+    def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        return _catalog_response(command)
+
+    try:
+        with pytest.raises(AgentSkillsError, match="cannot inspect shared directory"):
+            install_agent_skills(
+                tmp_path,
+                run=runner,
+                which=lambda _: "/bin/gh",
+                environ={"HOME": str(home)},
+            )
+    finally:
+        parent.chmod(0o700)
+
+    assert not any("--dir" in command for command in calls)
+    assert not any("--all" in command for command in calls)
+
+
+def test_verify_fails_when_shared_directory_is_absent(tmp_path: Path) -> None:
+    _write_lock(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    destination = home / ".agents" / "skills"
+    calls: list[list[str]] = []
+
+    def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        if command[1:3] == ["skill", "list"] and "--dir" in command:
+            return _completed(
+                command,
+                returncode=1,
+                stderr=f"could not access directory: stat {destination}: no such file or directory",
+            )
+        return _catalog_response(command)
+
+    with pytest.raises(
+        AgentSkillsError,
+        match="could not inspect installed agent skills: could not access directory",
+    ):
+        verify_agent_skills(
+            tmp_path,
+            run=runner,
+            which=lambda _: "/bin/gh",
+            environ={"HOME": str(home)},
+        )
+
+    assert any(command[1:3] == ["skill", "list"] and "--dir" in command for command in calls)
 
 
 @pytest.mark.parametrize("reset", [False, True])
@@ -472,6 +647,7 @@ def test_install_rejects_content_that_does_not_match_the_pinned_tree(
 def test_install_refuses_to_overwrite_another_source(tmp_path: Path) -> None:
     _write_lock(tmp_path)
     home = tmp_path / "home"
+    (home / ".agents" / "skills").mkdir(parents=True)
     calls: list[list[str]] = []
 
     def runner(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:

@@ -12,13 +12,12 @@ solution that meets the goal.
 Work directly when that's enough. When a toolkit would help, choose by
 the result I want, even if I don't name one.
 
-- `$accomplish` carries a real-world goal through to a verified result.
-- `$investigate` establishes what the evidence supports and what's uncertain.
-- `$decide` weighs tradeoffs and recommends a course of action.
-- `$create` develops an original idea, draft, or finished work.
-- `$present` makes information easy for an audience to understand and use.
-- `$engineer` builds, improves, and verifies working systems.
-- `$learn` helps me develop a skill I can use independently.
+- `$product` defines what to build, weighs tradeoffs, and shapes specs and positioning.
+- `$design` makes interfaces, visuals, and documentation clear, cohesive, and easy to use.
+- `$engineer` builds, verifies, optimizes, and maintains working software.
+- `$investigate` establishes what primary evidence supports and what remains uncertain.
+- `$operate` ships releases, coordinates launches, vets tools, and carries authorized actions to verified results.
+- `$learn` builds lasting mastery through onboarding, interactive explanations, and guided practice.
 
 Read the chosen skill's `SKILL.md`. If a toolkit isn't listed, look in
 `~/.agents/skills/<name>/SKILL.md`. If it's unavailable, work directly.

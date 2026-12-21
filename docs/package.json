@@ -33,6 +33,10 @@
   "overrides": {
     "tinypool": "^2.2.0",
     "serialize-javascript": "^7.1.4",
-    "uuid": "^11.1.1"
+    "uuid": "^11.1.1",
+    "css-what@^6": "^8.1.0",
+    "sockjs": {
+      "websocket-driver": "^0.8.3"
+    }
   }
 }

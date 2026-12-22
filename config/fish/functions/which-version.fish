@@ -24,6 +24,8 @@ function which-version --description 'Show which version of a command will be us
         echo "Source: User install"
     else if string match -q "$HOME/.cargo/bin*" $cmd_path
         echo "Source: Cargo"
+    else if string match -q "$HOME/.blood/bin*" $cmd_path
+        echo "Source: Blood toolchain"
     else if string match -q "$HOME/go/bin*" $cmd_path
         echo "Source: Go"
     else

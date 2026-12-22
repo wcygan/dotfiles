@@ -138,7 +138,7 @@ def test_fish_path_priorities_and_nix_defaults_are_preserved(tmp_path: Path, act
 
     home = tmp_path / "home with spaces"
     paths = [home / folder / "bin" for folder in (
-        ".nix-profile", "go", ".cargo", ".tiup", ".", ".local", ".bun",
+        ".nix-profile", "go", ".cargo", ".blood", ".tiup", ".", ".local", ".bun",
     )]
     if active:
         paths.insert(0, home / "state/dotfiles/current/bin")

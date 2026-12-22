@@ -9,6 +9,7 @@ function fix-paths --description 'Reset and rebuild PATH with correct priority'
     # 2. User manual installs.
     test -d $HOME/go/bin; and set new_path $HOME/go/bin $new_path
     test -d $HOME/.cargo/bin; and set new_path $HOME/.cargo/bin $new_path
+    test -d $HOME/.blood/bin; and set new_path $HOME/.blood/bin $new_path
     test -d $HOME/.tiup/bin; and set new_path $HOME/.tiup/bin $new_path
     test -d $HOME/.bun/bin; and set new_path $HOME/.bun/bin $new_path
     test -d $HOME/.local/bin; and set new_path $HOME/.local/bin $new_path

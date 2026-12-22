@@ -44,6 +44,7 @@ _dotfiles_path_prepend "$HOME/.bun/bin"
 _dotfiles_path_prepend "$HOME/.local/bin"
 _dotfiles_path_prepend "$HOME/bin"
 _dotfiles_path_prepend "$HOME/.tiup/bin"
+_dotfiles_path_prepend "$HOME/.blood/bin"
 _dotfiles_path_prepend "$HOME/.cargo/bin"
 _dotfiles_path_prepend "$HOME/go/bin"
 _dotfiles_path_prepend /nix/var/nix/profiles/default/bin
@@ -110,6 +111,8 @@ which-version() {
         echo "Source: Nix package"
     elif [[ "$path" == *"/opt/homebrew/"* ]] || [[ "$path" == *"/usr/local/"* ]]; then
         echo "Source: Homebrew"
+    elif [[ "$path" == "$HOME/.blood/bin"* ]]; then
+        echo "Source: Blood toolchain"
     elif [[ "$path" == "$HOME/.local/bin"* ]] || [[ "$path" == "$HOME/bin"* ]]; then
         echo "Source: User install"
     else

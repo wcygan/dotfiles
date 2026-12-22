@@ -111,6 +111,10 @@
     }
   },
   "languages": {
+    "Blood": {
+      "colorize_brackets": true,
+      "hard_tabs": false
+    },
     "Python": {
       "language_servers": ["ty", "!basedpyright", "..."]
     },

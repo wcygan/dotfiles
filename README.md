@@ -496,7 +496,8 @@ guidance instead of modifying an unexpected file.
 
 The workstation gets Rust, Cargo, Clippy, rustfmt and rust-analyzer from
 locked nixpkgs. Explicit toolchain files, `+toolchain` arguments and
-`RUSTUP_TOOLCHAIN` select rustup. The repository's own
+`RUSTUP_TOOLCHAIN` select rustup. Toolchain files inside Cargo's downloaded
+dependencies are ignored. The repository's own
 `rust-toolchain.toml` remains an explicit project override. Use
 `./bootstrap.sh rustup` only to prepare that project toolchain. Servers do
 not require Rust.

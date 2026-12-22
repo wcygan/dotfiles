@@ -82,13 +82,21 @@
               name=$(basename "$tool")
               cat > "$out/bin/$name" <<EOF
           #!${pkgs.runtimeShell}
+          if [[ -n \$RUSTUP_TOOLCHAIN || \$1 == +* ]]; then
+            exec ${pkgs.rustup}/bin/$name "\$@"
+          fi
+          # Cargo compiles dependencies from their own directories. Their toolchain
+          # files must not switch compilers partway through a build.
           dir=\$PWD
-          while [[ \$dir != / ]]; do
-            if [[ -f \$dir/rust-toolchain.toml || -f \$dir/rust-toolchain || -n \$RUSTUP_TOOLCHAIN || \$1 == +* ]]; then
+          cargo_home=\''${CARGO_HOME:-\$HOME/.cargo}
+          case \$dir/ in
+            "\$cargo_home"/registry/*|"\$cargo_home"/git/*) dir=/ ;;
+          esac
+          while [[ -n \$dir && \$dir != / ]]; do
+            if [[ -f \$dir/rust-toolchain.toml || -f \$dir/rust-toolchain ]]; then
               exec ${pkgs.rustup}/bin/$name "\$@"
             fi
             dir=\''${dir%/*}
-            [[ -n \$dir ]] || break
           done
           exec "$tool" "\$@"
           EOF

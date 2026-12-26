@@ -9,6 +9,8 @@ model_verbosity = "low"
 enabled = true
 
 [features]
+# Show skill descriptions so Codex can choose skills from an ordinary request.
+omit_skill_descriptions = false
 multi_agent_v2 = true
 # Allow structured questions during Default-mode tasks.
 default_mode_request_user_input = true

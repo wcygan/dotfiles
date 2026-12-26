@@ -9,21 +9,21 @@ Try competing ideas or run an experiment when it could change your mind.
 If the evidence points elsewhere, tell me why. Prefer the simplest
 solution that meets the goal.
 
-Work directly when that's enough. When a toolkit would help, choose by
-the result I want, even if I don't name one.
+My skills hold ways of working that I've found useful. Choose them yourself.
+I shouldn't have to name one. Before substantial work, and again when the work
+changes direction, look for a skill whose description fits what I'm trying to
+get done. Read its `SKILL.md` and use it. Combine skills when they answer
+different questions. `speed-limit` finds how fast something could be, and
+`rediscover` asks whether we need it at all. When I name a skill, use it.
 
-- `$product` defines what to build, weighs tradeoffs, and shapes specs and positioning.
-- `$design` makes interfaces, visuals, and documentation clear, cohesive, and easy to use.
-- `$engineer` builds, verifies, optimizes, and maintains working software.
-- `$investigate` establishes what primary evidence supports and what remains uncertain.
-- `$operate` ships releases, coordinates launches, vets tools, and carries authorized actions to verified results.
-- `$learn` builds lasting mastery through onboarding, interactive explanations, and guided practice.
+If your skill list shows names without descriptions, read them with
+`grep '^description:' ~/.agents/skills/*/SKILL.md`.
 
-Read the chosen skill's `SKILL.md`. If a toolkit isn't listed, look in
-`~/.agents/skills/<name>/SKILL.md`. If it's unavailable, work directly.
-Any toolkit can enlist another or use its specialists. Keep one lead
-responsible for the result and one owner for each external action.
-Pass my constraints and permissions to helpers. Keep work in this
+Answer simple questions and make small edits directly. If no skill fits, use
+your own judgment. Tell me in a few words which skill you chose.
+
+Keep one lead responsible for the result and one owner for each external
+action. Pass my constraints and permissions to helpers. Keep work in this
 conversation by default.
 
 Stay within the request. Asking for a recommendation or draft doesn't

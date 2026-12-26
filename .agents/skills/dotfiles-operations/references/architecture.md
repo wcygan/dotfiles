@@ -143,10 +143,13 @@ introduced. Nightly lockfile application alone has explicit update authority.
 - npm prefix and release-age settings in `~/.npmrc`;
 - Antigravity Turbo permission preset keys in `~/.gemini/config/config.json`
   (preserving machine-local plugins, sidecars, remote control state, and grants);
+- minimum transcript retention and skill listing space in
+  `~/.claude/settings.json` (preserving larger values and all other settings);
 - the optional Bash/zsh Fish handoff blocks;
 - the local Git identity file when explicitly configured;
-- the shared, Codex, and Antigravity `AGENTS.md` links (`~/.agents/AGENTS.md`,
-  `${CODEX_HOME:-~/.codex}/AGENTS.md`, `~/.gemini/AGENTS.md`) and the
+- the shared, Codex, Antigravity, and Pi `AGENTS.md` links
+  (`~/.agents/AGENTS.md`, `${CODEX_HOME:-~/.codex}/AGENTS.md`,
+  `~/.gemini/AGENTS.md`, `~/.pi/agent/AGENTS.md`) and the
   `~/.claude/CLAUDE.md` link, all sourced from `config/agents/AGENTS.md`;
 - the pinned Codex shared user-scope skill copies installed by the current
   GitHub CLI under `~/.agents/skills`.

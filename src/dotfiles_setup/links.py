@@ -82,11 +82,14 @@ def managed_links(
     claude_instructions = home / ".claude" / "CLAUDE.md"
     # Antigravity reads user-level instructions from ~/.gemini/AGENTS.md.
     gemini_instructions = home / ".gemini" / "AGENTS.md"
+    # Pi reads user-level instructions only from its agent directory.
+    pi_instructions = home / ".pi" / "agent" / "AGENTS.md"
     agents_links = [Link(agents_source, shared_agents)]
     if codex_agents != shared_agents:
         agents_links.append(Link(agents_source, codex_agents))
     agents_links.append(Link(agents_source, claude_instructions))
     agents_links.append(Link(agents_source, gemini_instructions))
+    agents_links.append(Link(agents_source, pi_instructions))
     return (
         Link(config / "git", config_home / "git"),
         Link(config / "tmux" / "tmux.conf", home / ".tmux.conf"),
@@ -215,8 +218,17 @@ ANTIGRAVITY_TURBO_USER_SETTINGS: Mapping[str, str | bool] = {
 }
 
 
+# Keep transcripts for a year, and leave room for every skill description.
+# These are minimums. A larger local value stays.
+CLAUDE_MINIMUM_SETTINGS: Mapping[str, float] = {
+    "cleanupPeriodDays": 365,
+    "skillListingBudgetFraction": 0.08,
+}
+
+
 # Only these settings are managed. The applications own the rest of each file.
 JSON_CONFIG_PATHS = {
+    "claude-settings": Path(".claude/settings.json"),
     "antigravity-config": Path(".gemini/config/config.json"),
     "t3-settings": Path(".t3/userdata/settings.json"),
 }
@@ -232,6 +244,12 @@ def _json_object(contents: str, path: Path) -> dict[str, object]:
     return loaded
 
 
+def _at_least(current: object, minimum: float) -> float:
+    if isinstance(current, int | float) and not isinstance(current, bool):
+        return max(current, minimum)
+    return minimum
+
+
 def _prepare_json_config(
     home: Path,
     source: str,
@@ -239,6 +257,7 @@ def _prepare_json_config(
     settings: Mapping[str, object],
     *,
     section: str | None = None,
+    minimums: Mapping[str, float] = {},
     output: Output,
 ) -> _PreparedFile | None:
     config_path = home / JSON_CONFIG_PATHS[source]
@@ -262,6 +281,10 @@ def _prepare_json_config(
             raise LinkError(f"Config {section} must be a JSON object ({config_path})")
         target = nested
 
+    settings = {
+        **settings,
+        **{key: _at_least(target.get(key), minimum) for key, minimum in minimums.items()},
+    }
     if all(
         key in target and type(target[key]) is type(value) and target[key] == value
         for key, value in settings.items()
@@ -269,8 +292,9 @@ def _prepare_json_config(
         output(f"-> {label} already configured in {config_path}")
         return None
     target.update(settings)
-    # Match T3's key order and Unicode formatting so only the preference changes.
-    if source == "t3-settings":
+    # Match each application's key order and Unicode formatting so only the
+    # managed settings change.
+    if source in {"claude-settings", "t3-settings"}:
         updated = json.dumps(data, indent=2, ensure_ascii=False)
     else:
         updated = json.dumps(data, indent=2, sort_keys=True)
@@ -344,6 +368,11 @@ def _show_dry_run(
     output(f"[DRY] Would ensure npm global directories exist under: {home / '.local'}")
     antigravity_config = home / JSON_CONFIG_PATHS["antigravity-config"]
     output(f"[DRY] Would ensure Antigravity Turbo mode in {antigravity_config}")
+    claude_settings = home / JSON_CONFIG_PATHS["claude-settings"]
+    output(
+        "[DRY] Would ensure Claude Code transcript retention and skill listing space "
+        f"in {claude_settings}"
+    )
     t3_settings = home / JSON_CONFIG_PATHS["t3-settings"]
     output(f"[DRY] Would ensure T3 Code default permissions for new threads in {t3_settings}")
     destination = codex_home / "config.toml"
@@ -421,6 +450,14 @@ def link_config(
             section="userSettings",
             output=output,
         )
+        prepared_claude = _prepare_json_config(
+            home,
+            "claude-settings",
+            "Claude Code transcript retention and skill listing space",
+            {},
+            minimums=CLAUDE_MINIMUM_SETTINGS,
+            output=output,
+        )
         t3_source = repo_root / "config" / "t3" / "settings.json"
         prepared_t3 = _prepare_json_config(
             home,
@@ -434,7 +471,13 @@ def link_config(
         raise LinkError(f"cannot prepare link setup: {error}") from error
     prepared_files = tuple(
         prepared
-        for prepared in (prepared_npm, prepared_antigravity, prepared_t3, prepared_codex)
+        for prepared in (
+            prepared_npm,
+            prepared_antigravity,
+            prepared_claude,
+            prepared_t3,
+            prepared_codex,
+        )
         if isinstance(prepared, _PreparedFile)
     )
     preserved_codex_message = prepared_codex if isinstance(prepared_codex, str) else None

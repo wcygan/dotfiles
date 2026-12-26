@@ -249,12 +249,17 @@ Other Codex state is managed narrowly:
 `${CODEX_HOME:-~/.codex}/config.toml` only when missing, and
 `config/agents/AGENTS.md` is the authoritative global instruction file linked to
 `~/.agents/AGENTS.md`, `${CODEX_HOME:-~/.codex}/AGENTS.md`,
-`~/.claude/CLAUDE.md` (the only user-level file Claude Code reads), and
+`~/.claude/CLAUDE.md` (the only user-level file Claude Code reads),
 `~/.gemini/AGENTS.md` (read globally by Antigravity App, CLI, IDE extensions,
-and remote agents).
+and remote agents), and `~/.pi/agent/AGENTS.md` (read globally by Pi).
 `bootstrap.sh link` also ensures Antigravity's Turbo permission preset keys in
 `~/.gemini/config/config.json` while preserving machine-local state (plugins,
 sidecars, remote control hostname, and permission grants).
+It also sets two minimums in `~/.claude/settings.json` and keeps everything else
+there: `cleanupPeriodDays` is at least 365, because Claude Code otherwise deletes
+terminal transcripts after 30 days, and `skillListingBudgetFraction` is at least
+0.08, so skill descriptions aren't cut. Codex, Pi, and Antigravity don't delete
+transcripts by age unless configured to.
 `config/codex/AGENTS.md` remains a repository compatibility link to that source.
 Skills, the GitHub CLI skill lock, custom agents, and the rest of `CODEX_HOME`
 remain machine-local outputs rather than repository content. Codex may write

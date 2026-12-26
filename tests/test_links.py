@@ -170,9 +170,15 @@ def test_codex_home_at_shared_agents_root_has_one_agents_link(tmp_path: Path) ->
         (repo / "config" / "agents" / "AGENTS.md").resolve()
     ]
 
+    pi_instructions = home / ".pi" / "agent" / "AGENTS.md"
+    assert [link.source for link in links if link.destination == pi_instructions] == [
+        (repo / "config" / "agents" / "AGENTS.md").resolve()
+    ]
+
     link_config(repo, environ=values, system="Linux")
     link_config(repo, environ=values, system="Linux")
 
+    assert pi_instructions.readlink() == (repo / "config" / "agents" / "AGENTS.md").resolve()
     assert agents_destination.readlink() == (repo / "config" / "agents" / "AGENTS.md").resolve()
     assert claude_instructions.readlink() == (repo / "config" / "agents" / "AGENTS.md").resolve()
     assert gemini_instructions.readlink() == (repo / "config" / "agents" / "AGENTS.md").resolve()
@@ -583,6 +589,47 @@ def test_t3_preserves_project_overrides_and_other_preferences(tmp_path: Path) ->
     link_config(Path.cwd(), environ=values, system="Darwin", now=lambda: 457)
     assert settings.stat().st_ino == before.st_ino
     assert not settings.with_name("settings.json.backup.457").exists()
+
+
+@pytest.mark.parametrize(
+    ("days", "fraction", "expected_days", "expected_fraction"),
+    [
+        (None, None, 365, 0.08),
+        (30, 0.01, 365, 0.08),
+        (3650, 0.2, 3650, 0.2),
+        ("30", True, 365, 0.08),
+    ],
+)
+def test_claude_settings_are_minimums_that_preserve_other_preferences(
+    tmp_path: Path,
+    days: object,
+    fraction: object,
+    expected_days: object,
+    expected_fraction: object,
+) -> None:
+    home = tmp_path / "home"
+    settings = home / ".claude" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    original: dict[str, object] = {"model": "opus", "hooks": {"SessionStart": []}, "café": True}
+    if days is not None:
+        original |= {"cleanupPeriodDays": days, "skillListingBudgetFraction": fraction}
+    settings.write_text(json.dumps(original, indent=2, ensure_ascii=False) + "\n")
+    settings.chmod(0o600)
+
+    link_config(Path.cwd(), environ=environment(home), system="Darwin", now=lambda: 456)
+
+    updated = json.loads(settings.read_text())
+    assert updated == {
+        **original,
+        "cleanupPeriodDays": expected_days,
+        "skillListingBudgetFraction": expected_fraction,
+    }
+    assert list(updated)[:3] == ["model", "hooks", "café"]
+    assert settings.stat().st_mode & 0o777 == 0o600
+
+    before = settings.stat()
+    link_config(Path.cwd(), environ=environment(home), system="Darwin", now=lambda: 457)
+    assert settings.stat().st_ino == before.st_ino
 
 
 @pytest.mark.parametrize("contents", ["{broken", "[]"])

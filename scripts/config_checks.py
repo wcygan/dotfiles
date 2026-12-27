@@ -17,6 +17,8 @@ def check_kind(path):
         return "git"
     if path.startswith(("config/zed/", "config/vscode/")) and path.endswith(".json"):
         return "jsonc"
+    if path.startswith("config/opencode/") and path.endswith(".jsonc"):
+        return "jsonc"
     if path.startswith(("config/nvim/", "config/rex/")) and path.endswith(".lua"):
         return "lua"
     if path == "config/nvim/lazy-lock.json":

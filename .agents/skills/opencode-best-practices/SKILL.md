@@ -82,6 +82,22 @@ Key V2 rules to remember:
 - Project `.opencode/` directories naturally override global
   `~/.config/opencode/` settings without modifying dotfiles.
 
+## Browse MCP integration
+
+OpenCode's `browse` MCP server is configured in
+[config/opencode/opencode.jsonc](../../../config/opencode/opencode.jsonc) with
+portable paths (`"{env:HOME}/.local/bin/browse"` and `"cwd": "~"`, `pool: true`,
+`OPENCODE_BROWSER_RUNTIME: "auto-update"`).
+
+- **Do not pin `browse` in `flake.nix`.** Browse self-updates its CLI/relay to
+  stay protocol-compatible with the Chrome Web Store extension.
+- **Keep `~/.local/bin/browse`, `~/.local/share/browse/`, and
+  `~/.config/browse/` machine-local.** They hold pairing tokens and browser
+  state.
+- **On a fresh machine:** install the Browse Chrome extension, then run
+  `browse install -a none` so the CLI installs and pairs without overwriting
+  tracked dotfiles with host-specific `/Users/...` paths.
+
 ## Swarming pattern
 
 OpenCode V2 supports fan-out / fan-in swarming natively through the `subagent`

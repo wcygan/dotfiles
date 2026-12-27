@@ -84,6 +84,12 @@ def test_tracked_git_config_holds_no_machine_local_values() -> None:
     assert "/Users/" not in config and "/home/" not in config
 
 
+def test_tracked_opencode_config_holds_no_host_specific_paths() -> None:
+    config = REPO_ROOT.joinpath("config/opencode/opencode.jsonc").read_text()
+
+    assert "/Users/" not in config and "/home/" not in config
+
+
 def test_zed_install_task_uses_bootstrap_entrypoint() -> None:
     tasks = json.loads(REPO_ROOT.joinpath(".zed", "tasks.json").read_text())
 

@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from check_changes import git, plan
-from config_checks import check_kind
+from config_checks import OPENCODE_PREFIXES, check_kind
 
 # Config contents are exercised by acceptance (including Linux login-shell startup).
 COMMON = (
@@ -49,14 +49,15 @@ def fingerprint(job):
             continue
         metadata, path = record.split(b"\t", 1)
         mode, _, _ = metadata.split()
+        decoded = os.fsdecode(path)
         # Acceptance verifies these links and their inventory. Application syntax
         # is checked separately. Keep modes, names and symlink targets in the key.
-        if mode in (b"100644", b"100755") and check_kind(os.fsdecode(path)) in {
-            "lua",
-            "json",
-            "jsonc",
-            "toml",
-        }:
+        # Quality also checks OpenCode contents against repository policy.
+        if (
+            mode in (b"100644", b"100755")
+            and check_kind(decoded) in {"lua", "json", "jsonc", "toml", "opencode-md"}
+            and not (job == "quality" and decoded.startswith(OPENCODE_PREFIXES))
+        ):
             record = mode + b"\t" + path
         entries.append(record)
     files = b"\0".join(entries)

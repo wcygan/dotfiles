@@ -73,3 +73,16 @@ def test_config_routing_distinguishes_app_content_from_link_inventory(monkeypatc
         "quality",
         "config",
     }
+
+
+def test_opencode_edits_run_config_and_policy_but_inventory_changes_run_all(monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
+    from check_changes import classify
+
+    for root in ("config/opencode", ".opencode"):
+        for name in ("opencode.jsonc", "commands/swarm.md", "agents/worker.md"):
+            path = f"{root}/{name}"
+            for status in ("A", "M"):
+                assert classify(path, status) == {"config", "quality"}
+            for status in ("D", "T"):
+                assert classify(path, status) == FULL

@@ -54,10 +54,13 @@ link only the individual portable targets:
 
 | Repository source | Managed destination | Purpose |
 | --- | --- | --- |
-| `config/opencode/opencode.jsonc` | `~/.config/opencode/opencode.jsonc` | `$schema`, default `model`, built-in overrides (`title`, `explore`), global `permissions` |
-| `config/opencode/agents` | `~/.config/opencode/agents` | Markdown custom subagents (`worker.md`, `motion.md`, `modeler.md`, etc.) |
-| `config/opencode/commands` | `~/.config/opencode/commands` | Markdown slash commands (`/swarm`, `/motion`, etc.) |
+| `config/opencode/opencode.jsonc` | `~/.config/opencode/opencode.jsonc` | `$schema`, default `model`, built-in overrides (`title`, `explore`), global `permissions` and `policies`, and the `browse` MCP server |
+| `config/opencode/agents` | `~/.config/opencode/agents` | Markdown custom subagents (`worker.md`, `auditor.md`, `motion.md`, `modeler.md`) |
+| `config/opencode/commands` | `~/.config/opencode/commands` | Markdown slash commands (`/swarm`, `/swarm-heavy`, `/swarm-cheap`, `/hillclimb`, `/harness-audit`, `/gap`, `/handoff`, etc.) |
 | `config/agents/AGENTS.md` | `~/.config/opencode/AGENTS.md` | Explicit OpenCode V2 global instructions instead of relying on the `~/.claude/CLAUDE.md` fallback |
+
+Keep dotfiles approval gates in the repository-local `.opencode/opencode.jsonc`.
+Do not link it into the global configuration.
 
 **Do not link `~/.config/opencode/skills`.** In OpenCode V2 skill precedence,
 `~/.config/opencode/skills` outranks `~/.agents/skills` and would shadow the
@@ -67,7 +70,7 @@ pinned `agent-skills` catalog.
 
 | Primitive | Sets model / `#variant`? | Use for |
 | --- | --- | --- |
-| **Subagent** (`agents/<name>.md`) | Yes | Binding a role to a model, `#variant`, `steps` cap, permissions, and system prompt (Markdown body). Subagents use their own model and always run in the background. |
+| **Subagent** (`agents/<name>.md`) | Yes | Binding a role to a model, `#variant`, `steps` cap, permissions, and system prompt (Markdown body). Subagents run in the background and inherit the parent session's model unless overridden. |
 | **Command** (`commands/<name>.md`) | Yes (highest priority) | Explicit slash triggers (`/swarm`, `/motion`). Set `subagent: true` to run in a background child session without changing the main session's model. |
 | **Skill** (`SKILL.md`) | No | Reusable workflow guidance injected into the active agent's context. |
 
@@ -109,27 +112,32 @@ tool:
    back when idle.
 2. **Stateful follow-ups:** Pass a child's `sessionID` back to `subagent` to
    iterate inside that worker's existing context.
-3. **Nesting:** `experimental.subagent_depth` defaults to `2` (`explore` cannot
-   spawn subagents; `general` and custom subagents can when permitted).
+3. **Nesting:** `experimental.subagent_depth` defaults to `2`. Check the
+   parent agent's `subagent` permissions before delegating nested work.
 4. **Collision avoidance:**
    - Default to **disjoint file ownership**—give each worker explicit file
      boundaries, then verify and integrate once in the parent.
    - Use OpenCode worktrees (`worktree_create` / `worktree_remove`) when
      workers explore competing implementations or need overlapping edits.
+     The `subagent` tool has no `workdir` parameter. Always include the exact
+     absolute path returned by `worktree_create` in each worker's prompt.
+     Require all file edits to stay inside that worktree and every `shell`
+     call to set `workdir` to that path.
 
-## Model choices checkpoint (Dec 26, 2026)
+## Model choices checkpoint (Dec 27, 2026)
 
-Model choices are fluid and will evolve as newer models ship. Before applying
-or updating config, re-verify available IDs and variants with `/models` or
+`config/opencode/` is the live source of truth for model routing. Before
+changing it, verify available IDs and variants with `/models` or
 `tools.opencode.models`.
 
-| Scenario / Role | Model family | Reference ID & variants (Dec 26, 2026) | Recommended OpenCode wiring |
-| --- | --- | --- | --- |
-| Primary coding & orchestration | Gemini 4 Neon | `google-ai-plan/gemini-4-neon` (`low`, `medium`, `high`, `xhigh`) | Default session `model`; `/swarm` command orchestrator (`#high`) |
-| Parallel code/research swarms | DeepSeek V4.1 Flash | `openrouter/deepseek/deepseek-v4.1-flash-1214#high` (higher throughput) or `opencode/deepseek-v4.1-flash-free#high` ($0) | `worker` subagent (`mode: subagent`, bounded `steps`) |
-| Motion graphics & visual design | GPT-6.3 Astra | `openai/gpt-6.3-astra#high` (or `openai/gpt-6.3-astra-fast`) | `motion` subagent (`mode: subagent`) or `/motion` command (`subagent: true`) |
-| 3D modeling, geometry & texturing | Claude Opus 5.6 | `claude-agent/opus#high` | `modeler` subagent (`mode: subagent`) or session switch for long interactive work |
-| Built-in `title` & `explore` | Fast Gemini | `google-ai-plan/gemini-4-hydrogen#low`, `google-ai-plan/gemini-helium#medium` | Built-in agent overrides in `opencode.jsonc` |
+| Role | Model | OpenCode routing |
+| --- | --- | --- |
+| Primary coding & orchestration | `google-ai-plan/gemini-4-neon#high` | Neon is the default session model. Select `#high` in the session; `/swarm*` and `/hillclimb` pin it for orchestration. |
+| Parallel coding & research | `google-ai-plan/gemini-helium#high` | `worker` default (`steps: 25`). Use `/swarm-cheap` to run workers on `openrouter/deepseek/deepseek-v4.1-flash-1214#high` and preserve subscription quotas. |
+| Read-only audits & research | Inherits the session model | `auditor` has no pinned `model:`. It denies `edit` and can launch only `explore` or `auditor` subagents. |
+| Senior implementation, synthesis, motion & hillclimbs | `openai/gpt-6.3-astra` | `#high` for `/swarm-heavy` workers and `motion`, `#low` for synthesis, `#medium` for independent review, `#persistent` for bounded `/hillclimb` work. |
+| 3D modeling & adversarial critique | `claude-agent/opus#high` | `modeler` subagent and `/redteam` command. |
+| Built-in `title` & `explore` | `google-ai-plan/gemini-helium#low`, `google-ai-plan/gemini-helium#medium` | `opencode.jsonc` sets `#low` for `title` and `#medium` for `explore`. |
 
 ## Verification
 

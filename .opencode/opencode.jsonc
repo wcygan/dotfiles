@@ -1,0 +1,23 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    { "action": "edit", "resource": "flake.lock", "effect": "ask" },
+    { "action": "edit", "resource": "uv.lock", "effect": "ask" },
+    { "action": "edit", "resource": "rust-toolchain.toml", "effect": "ask" },
+    { "action": "edit", "resource": "agent-skills.lock.toml", "effect": "ask" },
+    { "action": "shell", "resource": "./bootstrap.sh install *", "effect": "ask" },
+    { "action": "shell", "resource": "./bootstrap.sh profile *", "effect": "ask" },
+    { "action": "shell", "resource": "./bootstrap.sh link *", "effect": "ask" },
+    { "action": "shell", "resource": "./bootstrap.sh rustup *", "effect": "ask" },
+    { "action": "shell", "resource": "./bootstrap.sh uninstall *", "effect": "ask" },
+    { "action": "shell", "resource": "./bootstrap.sh shell-handoff *", "effect": "ask" },
+    { "action": "shell", "resource": "./bootstrap.sh rollback *", "effect": "ask" },
+    { "action": "shell", "resource": "./bootstrap.sh git-user *", "effect": "ask" },
+    { "action": "shell", "resource": "./bootstrap.sh nightly-schedule *", "effect": "ask" },
+    { "action": "shell", "resource": "./bootstrap.sh recover *--apply*", "effect": "ask" },
+    { "action": "shell", "resource": "./bootstrap.sh agent-skills *", "effect": "ask" },
+    { "action": "shell", "resource": "./bootstrap.sh agent-skills --check", "effect": "allow" },
+    { "action": "shell", "resource": "./bootstrap.sh * --dry-run", "effect": "allow" },
+    { "action": "shell", "resource": "./bootstrap.sh * --dry-run *", "effect": "allow" },
+  ],
+}

@@ -43,8 +43,8 @@ project guidance here so clients share the same source. Claude Code's
 - Use `$brainstorm-skills` for local skill design.
 - For reusable skill source, pins, installation, verification, collisions,
   stale copies, or recovery, you **must** also use `$agent-skills-integration`.
-- For Fish, Ghostty, lazygit, Neovim, Rex, Starship, Zed, or Zellij, use
-  `$config-change` and its selected skill. Fish functions, aliases, and
+- For Fish, Ghostty, lazygit, Neovim, OpenCode, Rex, Starship, Zed, or Zellij,
+  use `$config-change` and its selected skill. Fish functions, aliases, and
   abbreviations belong with `$fish-shell-config`.
 - Use `$nix-manager` for Nix mechanics and `$nix-update` for any
   `flake.lock` update. Adding a package alone needs no input update.

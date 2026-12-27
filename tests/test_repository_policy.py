@@ -3,6 +3,10 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
+from scripts.config_checks import validate
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -85,9 +89,67 @@ def test_tracked_git_config_holds_no_machine_local_values() -> None:
 
 
 def test_tracked_opencode_config_holds_no_host_specific_paths() -> None:
-    config = REPO_ROOT.joinpath("config/opencode/opencode.jsonc").read_text()
+    configs = [REPO_ROOT / "config/opencode/opencode.jsonc"]
+    local = REPO_ROOT / ".opencode/opencode.jsonc"
+    if local.is_file():
+        configs.append(local)
+    for path in configs:
+        config = path.read_text()
+        assert "/Users/" not in config and "/home/" not in config, path
 
-    assert "/Users/" not in config and "/home/" not in config
+
+def test_opencode_agents_and_commands_follow_frontmatter_policy(monkeypatch) -> None:
+    monkeypatch.chdir(REPO_ROOT)
+    for root in (Path("config/opencode"), Path(".opencode")):
+        for folder in ("agents", "commands"):
+            for path in (root / folder).glob("*.md"):
+                validate(path)
+
+
+@pytest.mark.parametrize("name", ["config/opencode/opencode.jsonc", ".opencode/other.jsonc"])
+def test_opencode_rejects_host_paths_in_jsonc_comments(monkeypatch, tmp_path, name) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = Path(name)
+    path.parent.mkdir(parents=True)
+    path.write_text("// /home/example\n{}")
+    with pytest.raises(ValueError, match="host-specific"):
+        validate(path)
+
+
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [
+        ("description: Test\n---\nBody", "frontmatter"),
+        ("---\ndescription: Test\nBody", "frontmatter"),
+        ("---\ndescription: Test\n---\n  ", "body"),
+        ("---\ndescription: ''\n---\nBody", "description"),
+        ("---\ndescription: Test\nsubtask: true\n---\nBody", "subtask"),
+        ("---\ndescription: Test\npermission:\n  read: allow\n---\nBody", "permission"),
+        ("---\ndescription: Test\nmaxSteps: 3\n---\nBody", "maxSteps"),
+        ("---\ndescription: Test\n---\nRead /Users/example", "host-specific"),
+        ("---\ndescription: Read /home/example\n---\nBody", "host-specific"),
+    ],
+)
+def test_opencode_rejects_invalid_commands(monkeypatch, tmp_path, text, error) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = Path(".opencode/commands/test.md")
+    path.parent.mkdir(parents=True)
+    path.write_text(text)
+    with pytest.raises(ValueError, match=error):
+        validate(path)
+
+
+def test_opencode_checks_agent_mode_and_ignores_nested_keys(monkeypatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = Path("config/opencode/agents/test.md")
+    path.parent.mkdir(parents=True)
+    header = "---\ndescription: Test\nrequest:\n  body:\n    temperature: 0.1\n"
+    path.write_text(header + "mode: subagent\n---\nBody")
+    validate(path)
+    for mode in ("", "mode: unknown\n"):
+        path.write_text(header + mode + "---\nBody")
+        with pytest.raises(ValueError, match="mode"):
+            validate(path)
 
 
 def test_zed_install_task_uses_bootstrap_entrypoint() -> None:

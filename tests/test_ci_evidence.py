@@ -89,12 +89,12 @@ def test_decision_requires_both_selection_and_verifiable_evidence(
     assert f"skip={str(skip).lower()}" in (tmp_path / "output").read_text().splitlines()
 
 
-def test_fingerprint_intentionally_reuses_only_passive_config_contents(monkeypatch, tmp_path):
+@pytest.fixture
+def fingerprint_repo(monkeypatch, tmp_path):
     import subprocess
 
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
     import check_changes
-    import ci_evidence
 
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=tmp_path).decode().strip()
@@ -117,19 +117,49 @@ def test_fingerprint_intentionally_reuses_only_passive_config_contents(monkeypat
     monkeypatch.setenv("GITHUB_SHA", git("rev-parse", "HEAD"))
     for name in ("ImageOS", "ImageVersion", "RUNNER_ARCH"):
         monkeypatch.setenv(name, "identity")
+
+    def change(path, contents):
+        write(path, contents)
+        commit()
+
+    return change
+
+
+def test_fingerprint_intentionally_reuses_only_passive_config_contents(
+    monkeypatch, fingerprint_repo
+):
+    import ci_evidence
+
     first = ci_evidence.fingerprint("native")
     assert first
-    write("config/zed/settings.json", '{"disable_ai": true}')
-    commit()
+    fingerprint_repo("config/zed/settings.json", '{"disable_ai": true}')
     assert ci_evidence.fingerprint("native") == first
-    write("flake.lock", "changed")
-    commit()
+    fingerprint_repo("flake.lock", "changed")
     second = ci_evidence.fingerprint("native")
     assert second and second != first
     monkeypatch.setenv("ImageVersion", "updated")
     assert ci_evidence.fingerprint("native") != second
     monkeypatch.delenv("ImageVersion")
     assert ci_evidence.fingerprint("native") is None
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "config/opencode/opencode.jsonc",
+        ".opencode/opencode.jsonc",
+        "config/opencode/agents/test.md",
+    ],
+)
+def test_opencode_contents_invalidate_quality_evidence(fingerprint_repo, path):
+    import ci_evidence
+
+    fingerprint_repo(path, "original")
+    quality = ci_evidence.fingerprint("quality")
+    native = ci_evidence.fingerprint("native")
+    fingerprint_repo(path, "changed")
+    assert ci_evidence.fingerprint("quality") != quality
+    assert ci_evidence.fingerprint("native") == native
 
 
 @pytest.mark.parametrize("exit_code", [0, 1])

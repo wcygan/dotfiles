@@ -3,12 +3,28 @@
   "model": "google-ai-plan/gemini-4-neon",
   "agents": {
     "title": {
-      "model": "google-ai-plan/gemini-4-hydrogen#low",
+      "model": "google-ai-plan/gemini-helium#low",
     },
     "explore": {
       "model": "google-ai-plan/gemini-helium#medium",
     },
   },
+  "policies": [
+    { "action": "tool.use", "resource": "read:*/.ssh/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*/.ssh/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*/.gnupg/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*/.gnupg/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*/.aws/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*/.aws/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*/.config/opencode/service.json", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*/.config/opencode/service.json", "effect": "deny" },
+  ],
+  "permissions": [
+    { "action": "shell", "resource": "git commit *", "effect": "ask" },
+    { "action": "shell", "resource": "git push *", "effect": "ask" },
+    { "action": "shell", "resource": "git reset --hard *", "effect": "ask" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "ask" },
+  ],
   "mcp": {
     "servers": {
       "browse": {

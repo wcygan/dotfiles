@@ -3,9 +3,22 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
+
+OPENCODE_PREFIXES = ("config/opencode/", ".opencode/")
+OPENCODE_V1_KEYS = {
+    "permission",
+    "tools",
+    "maxSteps",
+    "subtask",
+    "prompt",
+    "disable",
+    "temperature",
+    "top_p",
+}
 
 
 def check_kind(path):
@@ -17,8 +30,13 @@ def check_kind(path):
         return "git"
     if path.startswith(("config/zed/", "config/vscode/")) and path.endswith(".json"):
         return "jsonc"
-    if path.startswith("config/opencode/") and path.endswith(".jsonc"):
-        return "jsonc"
+    for prefix in OPENCODE_PREFIXES:
+        if not path.startswith(prefix):
+            continue
+        if path.endswith(".jsonc"):
+            return "jsonc"
+        if re.fullmatch(r"(?:agents|commands)/[^/]+\.md", path.removeprefix(prefix)):
+            return "opencode-md"
     if path.startswith(("config/nvim/", "config/rex/")) and path.endswith(".lua"):
         return "lua"
     if path == "config/nvim/lazy-lock.json":
@@ -26,10 +44,36 @@ def check_kind(path):
     return None
 
 
+def validate_opencode_markdown(path, text):
+    header = re.match(r"---\n(.*?)^---$", text, re.DOTALL | re.MULTILINE)
+    if not header:
+        raise ValueError(f"{path}: expected YAML frontmatter delimited by ---")
+    if not text[header.end() :].strip():
+        raise ValueError(f"{path}: missing Markdown body")
+
+    # Only unindented keys are policy inputs; nested request fields may use V1 names.
+    fields = {}
+    for key, value in re.findall(r"^([A-Za-z0-9_-]+):(.*)$", header[1], re.MULTILINE):
+        if key in OPENCODE_V1_KEYS:
+            raise ValueError(f"{path}: deprecated OpenCode V1 key: {key}")
+        fields[key] = value.partition(" #")[0].strip().strip("\"'").strip()
+    if not fields.get("description"):
+        raise ValueError(f"{path}: expected a non-empty description")
+    if path.parent.name == "agents" and fields.get("mode") not in {"primary", "subagent", "all"}:
+        raise ValueError(f"{path}: agent mode must be primary, subagent or all")
+
+
 def validate(path):
     import tomllib
 
     kind = check_kind(str(path))
+    if kind == "opencode-md" or (kind == "jsonc" and str(path).startswith(OPENCODE_PREFIXES)):
+        text = path.read_text()
+        if "/Users/" in text or "/home/" in text:
+            raise ValueError(f"{path}: host-specific home directory path")
+        if kind == "opencode-md":
+            validate_opencode_markdown(path, text)
+            return
     if kind == "starship":
         command = ["bash", ".agents/skills/starship-config/scripts/test-config.sh", str(path)]
     elif kind == "toml":
@@ -77,7 +121,9 @@ def main():
         args.paths = selected_paths(json.loads(args.selection.read_text()))
     paths = args.paths or [
         os.fsdecode(p)
-        for p in subprocess.check_output(["git", "ls-files", "-z", "config"]).split(b"\0")
+        for p in subprocess.check_output(
+            ["git", "ls-files", "-z", "--", "config", ".opencode"]
+        ).split(b"\0")
         if p and check_kind(os.fsdecode(p))
     ]
     for path in paths:

@@ -42,6 +42,11 @@ def classify(path, status):
         return {"config", "quality"}
     if path.startswith("tests/test_") and path.endswith(".py"):
         return {"quality"}
+    if status in {"M", "A"} and (
+        path in {"config/opencode/opencode.jsonc", ".opencode/opencode.jsonc"}
+        or check_kind(path) == "opencode-md"
+    ):
+        return {"config", "quality"}
     if path.startswith("config/") and status == "M":
         if path.startswith("config/fish/") or path == "config/shell-nix.sh":
             return {"shell", "ubuntu", "fedora"}

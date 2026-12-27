@@ -2,6 +2,7 @@
 description: Motion graphics, visual design, shaders, animation, and scene composition specialist
 mode: subagent
 model: openai/gpt-6.3-astra#high
+steps: 30
 ---
 
 Focus on motion graphics, animation timing and easing, visual hierarchy, typography, shaders, and scene composition.

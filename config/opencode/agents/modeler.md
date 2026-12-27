@@ -2,6 +2,7 @@
 description: 3D modeling, geometry, materials, lighting, and texturing specialist
 mode: subagent
 model: claude-agent/opus#high
+steps: 30
 ---
 
 Focus on 3D modeling, geometry construction, UVs, procedural or authored materials, texturing, and lighting.

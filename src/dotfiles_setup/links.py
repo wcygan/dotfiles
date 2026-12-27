@@ -84,12 +84,19 @@ def managed_links(
     gemini_instructions = home / ".gemini" / "AGENTS.md"
     # Pi reads user-level instructions only from its agent directory.
     pi_instructions = home / ".pi" / "agent" / "AGENTS.md"
+    # OpenCode V2 reads global instructions from ~/.config/opencode/AGENTS.md.
+    # Link individual portable entries inside ~/.config/opencode so machine-local
+    # state such as service.json and cli.json stays untouched, and leave skills
+    # unlinked so ~/.agents/skills remains the single global skill catalog.
+    opencode_config = config_home / "opencode"
+    opencode_instructions = opencode_config / "AGENTS.md"
     agents_links = [Link(agents_source, shared_agents)]
     if codex_agents != shared_agents:
         agents_links.append(Link(agents_source, codex_agents))
     agents_links.append(Link(agents_source, claude_instructions))
     agents_links.append(Link(agents_source, gemini_instructions))
     agents_links.append(Link(agents_source, pi_instructions))
+    agents_links.append(Link(agents_source, opencode_instructions))
     return (
         Link(config / "git", config_home / "git"),
         Link(config / "tmux" / "tmux.conf", home / ".tmux.conf"),
@@ -102,6 +109,9 @@ def managed_links(
         Link(config / "bunfig.toml", config_home / ".bunfig.toml"),
         Link(config / "ghostty", config_home / "ghostty"),
         Link(config / "rex", config_home / "rex"),
+        Link(config / "opencode" / "opencode.jsonc", opencode_config / "opencode.jsonc"),
+        Link(config / "opencode" / "agents", opencode_config / "agents"),
+        Link(config / "opencode" / "commands", opencode_config / "commands"),
         *agents_links,
         Link(config / "zellij", config_home / "zellij"),
         Link(config / "nvim", config_home / "nvim"),

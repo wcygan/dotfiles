@@ -1,0 +1,12 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "google-ai-plan/gemini-4-neon",
+  "agents": {
+    "title": {
+      "model": "google-ai-plan/gemini-4-hydrogen#low",
+    },
+    "explore": {
+      "model": "google-ai-plan/gemini-helium#medium",
+    },
+  },
+}

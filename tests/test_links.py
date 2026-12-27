@@ -642,3 +642,51 @@ def test_invalid_t3_settings_abort_before_linking(tmp_path: Path, contents: str)
         link_config(Path.cwd(), environ=environment(home), system="Linux")
     assert settings.read_text() == contents
     assert not (home / ".tmux.conf").is_symlink()
+
+
+def test_opencode_links_preserve_machine_local_state_and_avoid_skills_shadowing(
+    tmp_path: Path,
+) -> None:
+    repo = Path.cwd()
+    home = tmp_path / "home"
+    xdg = tmp_path / "xdg"
+    opencode_dir = xdg / "opencode"
+    opencode_dir.mkdir(parents=True)
+
+    service_json = opencode_dir / "service.json"
+    service_json.write_text('{"password": "local-secret"}\n')
+    cli_json = opencode_dir / "cli.json"
+    cli_json.write_text('{"theme": "system"}\n')
+    prior_config = opencode_dir / "opencode.jsonc"
+    prior_config.write_text('{"agents": {"title": {"model": "old"}}}\n')
+    service_ino = service_json.stat().st_ino
+    cli_ino = cli_json.stat().st_ino
+
+    values = environment(home, xdg=xdg)
+    link_config(repo, environ=values, system="Darwin", now=lambda: 789)
+    link_config(repo, environ=values, system="Darwin", now=lambda: 790)
+
+    assert opencode_dir.is_dir() and not opencode_dir.is_symlink()
+    assert (opencode_dir / "opencode.jsonc").readlink() == (
+        repo / "config" / "opencode" / "opencode.jsonc"
+    ).resolve()
+    assert (opencode_dir / "agents").readlink() == (
+        repo / "config" / "opencode" / "agents"
+    ).resolve()
+    assert (opencode_dir / "commands").readlink() == (
+        repo / "config" / "opencode" / "commands"
+    ).resolve()
+    assert (opencode_dir / "AGENTS.md").readlink() == (
+        repo / "config" / "agents" / "AGENTS.md"
+    ).resolve()
+    assert not (opencode_dir / "skills").exists()
+
+    backups = list(opencode_dir.glob("opencode.jsonc.backup.789.*"))
+    assert len(backups) == 1
+    assert backups[0].read_text() == '{"agents": {"title": {"model": "old"}}}\n'
+    assert not list(opencode_dir.glob("opencode.jsonc.backup.790.*"))
+
+    assert service_json.stat().st_ino == service_ino
+    assert service_json.read_text() == '{"password": "local-secret"}\n'
+    assert cli_json.stat().st_ino == cli_ino
+    assert cli_json.read_text() == '{"theme": "system"}\n'

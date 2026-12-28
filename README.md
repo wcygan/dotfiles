@@ -303,6 +303,12 @@ Nix provides `zed` and `zeditor`. On macOS, launch the managed app with
 `zed` or `${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/current/Applications/Zed.app`. An existing Homebrew Zed
 installation is retained; `command -v zed` shows which CLI takes precedence.
 
+Blood support is a local extension in `config/zed/extensions/blood`. It adds
+highlighting and starts `blood lsp` from the installed Blood toolchain. On each
+new machine, run **zed: install dev extension** from the command palette and
+choose that directory. Zed needs `rustup` and network access to build it. Run
+the command again after changing the extension.
+
 ### Nightly Nix updates
 
 Enable a local 03:00 schedule after installing the profile:

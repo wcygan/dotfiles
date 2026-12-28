@@ -1,0 +1,6 @@
+# Zed adds this target to the default toolchain only, but Cargo here would
+# otherwise follow the repository root's pin, which lacks it.
+[toolchain]
+channel = "1.97.1"
+profile = "minimal"
+targets = ["wasm32-wasip2"]

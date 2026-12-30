@@ -549,6 +549,61 @@ def test_antigravity_config_rejects_symlink_outside_home(tmp_path: Path) -> None
     assert outside.read_text() == "{}\n"
 
 
+def test_antigravity_skills_creates_and_preserves_local_entries(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    skills_path = home / ".gemini" / "config" / "skills.json"
+
+    preview: list[str] = []
+    link_config(
+        Path.cwd(), environ=environment(home), system="Linux", dry_run=True, output=preview.append
+    )
+    assert any("Antigravity shared skills" in line and str(skills_path) in line for line in preview)
+    assert not skills_path.exists()
+
+    link_config(Path.cwd(), environ=environment(home), system="Linux", now=lambda: 456)
+    assert skills_path.is_file()
+    assert (skills_path.stat().st_mode & 0o777) == 0o600
+    assert json.loads(skills_path.read_text()) == {"entries": [{"path": "~/.agents/skills"}]}
+
+    # Preserves existing custom entries and inherits, and is idempotent on rerun.
+    skills_path.write_text(
+        json.dumps(
+            {
+                "inherits": [{"path": "/shared/skills.json"}],
+                "entries": [{"path": "~/custom-skills"}],
+            },
+            indent=2,
+        )
+    )
+    link_config(Path.cwd(), environ=environment(home), system="Linux", now=lambda: 789)
+    updated = json.loads(skills_path.read_text())
+    assert updated == {
+        "inherits": [{"path": "/shared/skills.json"}],
+        "entries": [{"path": "~/custom-skills"}, {"path": "~/.agents/skills"}],
+    }
+    assert (skills_path.parent / "skills.json.backup.789").is_file()
+
+    second: list[str] = []
+    link_config(
+        Path.cwd(), environ=environment(home), system="Linux", now=lambda: 789, output=second.append
+    )
+    assert any("Antigravity shared skills already configured" in line for line in second)
+    assert not (skills_path.parent / "skills.json.backup.789.1").exists()
+
+
+def test_antigravity_skills_rejects_invalid_entries_type(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    skills_path = home / ".gemini" / "config" / "skills.json"
+    skills_path.parent.mkdir(parents=True)
+    skills_path.write_text('{"entries": "not-a-list"}\n')
+
+    with pytest.raises(LinkError, match="entries must be a JSON list"):
+        link_config(Path.cwd(), environ=environment(home), system="Linux", now=lambda: 456)
+
+    assert skills_path.read_text() == '{"entries": "not-a-list"}\n'
+
+
 @pytest.mark.parametrize("system", ["Darwin", "Linux"])
 def test_t3_default_is_private_and_respects_home(tmp_path: Path, system: str) -> None:
     home = tmp_path / "home"

@@ -42,4 +42,5 @@ remains uncertain when it matters.
 
 Write in plain, grammatical English. Use familiar, precise names consistently.
 Avoid invented jargon and unnecessary abbreviations. Use visuals when they
-make a complicated idea easier to understand.
+make a complicated idea easier to understand. Standalone HTML files default to
+a light theme with restrained color, open sections, and a browser check.

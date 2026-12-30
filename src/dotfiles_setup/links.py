@@ -240,8 +240,11 @@ CLAUDE_MINIMUM_SETTINGS: Mapping[str, float] = {
 JSON_CONFIG_PATHS = {
     "claude-settings": Path(".claude/settings.json"),
     "antigravity-config": Path(".gemini/config/config.json"),
+    "antigravity-skills": Path(".gemini/config/skills.json"),
     "t3-settings": Path(".t3/userdata/settings.json"),
 }
+
+ANTIGRAVITY_SHARED_SKILLS_PATH = "~/.agents/skills"
 
 
 def _json_object(contents: str, path: Path) -> dict[str, object]:
@@ -320,6 +323,52 @@ def _prepare_json_config(
     return _PreparedFile(mutation, f"-> {action} {label} in {config_path}")
 
 
+def _prepare_antigravity_skills(home: Path, *, output: Output) -> _PreparedFile | None:
+    config_path = home / JSON_CONFIG_PATHS["antigravity-skills"]
+    try:
+        selected = capture_scoped_file_input(config_path, scope_root=home)
+    except FileInputOutsideScopeError as error:
+        raise LinkError(
+            "Antigravity shared skills config symlink resolves outside HOME: "
+            f"{error.visible_path} -> {error.effective_path}; "
+            "preserved without changes"
+        ) from error
+    captured = selected.captured
+    original = captured.contents.decode() if captured.contents is not None else ""
+    data = _json_object(original, config_path) if original.strip() else {}
+    entries = data.get("entries")
+    if entries is None:
+        entries = []
+        data["entries"] = entries
+    if not isinstance(entries, list):
+        raise LinkError(f"Config entries must be a JSON list ({config_path})")
+
+    equivalent_paths = {
+        ANTIGRAVITY_SHARED_SKILLS_PATH,
+        f"{ANTIGRAVITY_SHARED_SKILLS_PATH}/",
+        str(home / ".agents" / "skills"),
+    }
+    if any(
+        isinstance(entry, dict) and entry.get("path") in equivalent_paths
+        for entry in entries
+    ):
+        output(f"-> Antigravity shared skills already configured in {config_path}")
+        return None
+
+    entries.append({"path": ANTIGRAVITY_SHARED_SKILLS_PATH})
+    updated = json.dumps(data, indent=2, sort_keys=True) + "\n"
+    mutation = FileMutation(
+        destination=selected.effective_path,
+        visible_destination=config_path,
+        source="antigravity-skills",
+        contents=updated.encode(),
+        mode=captured.state.mode if captured.state.mode is not None else 0o600,
+        precondition=captured.state,
+    )
+    action = "Configured" if captured.state.kind == "absent" else "Updated"
+    return _PreparedFile(mutation, f"-> {action} Antigravity shared skills in {config_path}")
+
+
 def _prepare_codex_template(repo_root: Path, codex_home: Path) -> _PreparedFile | str:
     source = repo_root.resolve() / "config" / "codex" / "config.toml"
     destination = codex_home / "config.toml"
@@ -378,6 +427,8 @@ def _show_dry_run(
     output(f"[DRY] Would ensure npm global directories exist under: {home / '.local'}")
     antigravity_config = home / JSON_CONFIG_PATHS["antigravity-config"]
     output(f"[DRY] Would ensure Antigravity Turbo mode in {antigravity_config}")
+    antigravity_skills = home / JSON_CONFIG_PATHS["antigravity-skills"]
+    output(f"[DRY] Would ensure Antigravity shared skills in {antigravity_skills}")
     claude_settings = home / JSON_CONFIG_PATHS["claude-settings"]
     output(
         "[DRY] Would ensure Claude Code transcript retention and skill listing space "
@@ -460,6 +511,7 @@ def link_config(
             section="userSettings",
             output=output,
         )
+        prepared_antigravity_skills = _prepare_antigravity_skills(home, output=output)
         prepared_claude = _prepare_json_config(
             home,
             "claude-settings",
@@ -484,6 +536,7 @@ def link_config(
         for prepared in (
             prepared_npm,
             prepared_antigravity,
+            prepared_antigravity_skills,
             prepared_claude,
             prepared_t3,
             prepared_codex,

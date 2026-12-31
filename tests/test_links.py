@@ -948,3 +948,132 @@ def test_opencode_links_preserve_machine_local_state_and_avoid_skills_shadowing(
     assert service_json.read_text() == '{"password": "local-secret"}\n'
     assert cli_json.stat().st_ino == cli_ino
     assert cli_json.read_text() == '{"theme": "system"}\n'
+
+
+def test_switchblade_ghostty_aliases_created_on_macos_and_skipped_on_linux(
+    tmp_path: Path,
+) -> None:
+    repo = Path.cwd()
+    mac_home = tmp_path / "mac-home"
+    mac_xdg = tmp_path / "mac-xdg"
+    mac_values = environment(mac_home, xdg=mac_xdg)
+
+    dry_lines: list[str] = []
+    link_config(repo, environ=mac_values, system="Darwin", dry_run=True, output=dry_lines.append)
+    overrides = mac_home / ".config" / "switchblade" / "overrides.tsv"
+    assert any(
+        f"[DRY] Would ensure Switchblade Ghostty aliases (g, gh) in {overrides}" in line
+        for line in dry_lines
+    )
+
+    first: list[str] = []
+    link_config(repo, environ=mac_values, system="Darwin", now=lambda: 500, output=first.append)
+    assert overrides.read_text() == (
+        "# switchblade-overrides v2\n"
+        "A\tg\tapp:/Applications/Ghostty.app\n"
+        "A\tgh\tapp:/Applications/Ghostty.app\n"
+    )
+    assert overrides.stat().st_mode & 0o777 == 0o600
+    assert not (mac_xdg / "switchblade").exists()
+    assert any("Configured Switchblade Ghostty aliases" in line for line in first)
+
+    before = overrides.stat()
+    second: list[str] = []
+    link_config(repo, environ=mac_values, system="Darwin", now=lambda: 501, output=second.append)
+    assert overrides.stat().st_ino == before.st_ino
+    assert not overrides.with_name("overrides.tsv.backup.501").exists()
+    assert any("Switchblade Ghostty aliases already configured" in line for line in second)
+
+    # Linux leaves Switchblade overrides untouched (app paths are macOS-specific).
+    linux_home = tmp_path / "linux-home"
+    linux_values = environment(linux_home)
+    linux_dry: list[str] = []
+    link_config(
+        repo, environ=linux_values, system="Linux", dry_run=True, output=linux_dry.append
+    )
+    assert not any("Switchblade" in line for line in linux_dry)
+    link_config(repo, environ=linux_values, system="Linux", now=lambda: 502)
+    assert not (linux_home / ".config" / "switchblade").exists()
+
+
+def test_switchblade_overrides_preserves_other_settings_and_reconciles_conflicts(
+    tmp_path: Path,
+) -> None:
+    repo = Path.cwd()
+    home = tmp_path / "home"
+    overrides = home / ".config" / "switchblade" / "overrides.tsv"
+    overrides.parent.mkdir(parents=True)
+    prior = (
+        "# switchblade-overrides v2\n"
+        "K\tcmd+space\n"
+        "A\tcb\tcmd:clipboard\n"
+        "A\tGH\tapp:/Applications/Other.app\n"
+        "A\tgh\tapp:/Applications/Duplicate.app\n"
+        "B\t1\n"
+        "N\tvelvet\n"
+    )
+    overrides.write_text(prior)
+    overrides.chmod(0o600)
+    values = environment(home)
+
+    link_config(repo, environ=values, system="Darwin", now=lambda: 600)
+
+    assert overrides.read_text() == (
+        "# switchblade-overrides v2\n"
+        "K\tcmd+space\n"
+        "A\tcb\tcmd:clipboard\n"
+        "A\tgh\tapp:/Applications/Ghostty.app\n"
+        "B\t1\n"
+        "N\tvelvet\n"
+        "A\tg\tapp:/Applications/Ghostty.app\n"
+    )
+    assert overrides.with_name("overrides.tsv.backup.600").read_text() == prior
+    assert overrides.stat().st_mode & 0o777 == 0o600
+
+    # Switchblade rewrites overrides.tsv in canonical row order; keep that untouched.
+    reordered = (
+        "# switchblade-overrides v2\n"
+        "A\tg\tapp:/Applications/Ghostty.app\n"
+        "A\tgh\tapp:/Applications/Ghostty.app\n"
+        "A\tcb\tcmd:clipboard\n"
+        "K\tcmd+space\n"
+        "B\t1\n"
+        "N\tvelvet\n"
+    )
+    overrides.write_text(reordered)
+    before = overrides.stat()
+    second: list[str] = []
+    link_config(repo, environ=values, system="Darwin", now=lambda: 601, output=second.append)
+    assert overrides.read_text() == reordered
+    assert overrides.stat().st_ino == before.st_ino
+    assert not overrides.with_name("overrides.tsv.backup.601").exists()
+    assert any("Switchblade Ghostty aliases already configured" in line for line in second)
+
+
+def test_switchblade_overrides_symlink_scope_protection(tmp_path: Path) -> None:
+    repo = Path.cwd()
+    home = tmp_path / "home"
+    overrides = home / ".config" / "switchblade" / "overrides.tsv"
+    overrides.parent.mkdir(parents=True)
+    outside = tmp_path / "outside-overrides.tsv"
+    outside.write_text("# switchblade-overrides v2\nK\tcmd+space\n")
+    overrides.symlink_to(outside)
+
+    with pytest.raises(LinkError, match="Switchblade overrides symlink resolves outside HOME"):
+        link_config(repo, environ=environment(home), system="Darwin")
+    assert outside.read_text() == "# switchblade-overrides v2\nK\tcmd+space\n"
+    assert not (home / ".tmux.conf").is_symlink()
+
+    inside = home / "local-switchblade-overrides.tsv"
+    inside.write_text("# switchblade-overrides v2\nK\tcmd+space\n")
+    overrides.unlink()
+    overrides.symlink_to(inside)
+
+    link_config(repo, environ=environment(home), system="Darwin", now=lambda: 700)
+    assert overrides.is_symlink()
+    assert inside.read_text() == (
+        "# switchblade-overrides v2\n"
+        "K\tcmd+space\n"
+        "A\tg\tapp:/Applications/Ghostty.app\n"
+        "A\tgh\tapp:/Applications/Ghostty.app\n"
+    )

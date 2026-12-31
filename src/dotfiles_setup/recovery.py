@@ -99,6 +99,12 @@ def _validate_file_entry(
             and visible == home / ".npmrc"
             and destination.resolve(strict=False).is_relative_to(home.resolve())
         )
+    elif source == "switchblade-overrides":
+        valid_scope = (
+            manifest.get("command") in {"link", "install"}
+            and visible == link_inventory.switchblade_overrides_path(context)
+            and destination.resolve(strict=False).is_relative_to(home.resolve())
+        )
     elif source in (json_configs := link_inventory.json_config_paths(context)):
         expected_visible, scope_root = json_configs[source]
         valid_scope = (
@@ -326,6 +332,7 @@ def _allowed_directories(
         *allowed_links,
         *shell_destinations,
         home / ".npmrc",
+        link_inventory.switchblade_overrides_path(context),
         *(path for path, _ in link_inventory.json_config_paths(context).values()),
         home / ".local" / "bin",
         home / ".local" / "lib",

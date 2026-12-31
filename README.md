@@ -288,6 +288,13 @@ portable T3 Code preferences into `${T3CODE_HOME:-~/.t3}/userdata/`:
 Pi credentials, sessions, models, and global catalogs remain machine-local
 state.
 
+On macOS, `./bootstrap.sh install` and `./bootstrap.sh link` also ensure
+Switchblade aliases `g` and `gh` for Ghostty in
+`~/.config/switchblade/overrides.tsv` while preserving all other Switchblade
+settings and overrides. (Multi-alias rows require Switchblade `0.1.26` or newer;
+quit Switchblade before running `link` on an active desktop so the running app
+does not overwrite the file from memory.)
+
 ### npm Global Tools
 
 The installer configures npm's user prefix and a one-day dependency release

@@ -13,6 +13,7 @@ def test_user_path_context_uses_absolute_overrides(tmp_path: Path) -> None:
     state = tmp_path / "state"
     cache = tmp_path / "cache"
     codex = tmp_path / "codex"
+    t3 = tmp_path / "t3"
 
     context = UserPathContext.from_environment(
         {
@@ -21,6 +22,7 @@ def test_user_path_context_uses_absolute_overrides(tmp_path: Path) -> None:
             "XDG_STATE_HOME": str(state),
             "XDG_CACHE_HOME": str(cache),
             "CODEX_HOME": str(codex),
+            "T3CODE_HOME": str(t3),
         },
         system="Darwin",
     )
@@ -30,6 +32,7 @@ def test_user_path_context_uses_absolute_overrides(tmp_path: Path) -> None:
     assert context.state_home == state
     assert context.cache_home == cache
     assert context.codex_home == codex
+    assert context.t3_home == t3
     assert context.platform == "Darwin"
     assert context.state_directory == state / "dotfiles"
     assert context.mutation_lock_path == cache / "dotfiles" / "setup.lock"
@@ -65,6 +68,7 @@ def test_relative_overrides_use_home_fallbacks(tmp_path: Path) -> None:
             "XDG_STATE_HOME": "relative-state",
             "XDG_CACHE_HOME": "relative-cache",
             "CODEX_HOME": "relative-codex",
+            "T3CODE_HOME": "relative-t3",
         },
         system="Linux",
     )
@@ -73,6 +77,7 @@ def test_relative_overrides_use_home_fallbacks(tmp_path: Path) -> None:
     assert context.state_home == home / ".local" / "state"
     assert context.cache_home == home / ".cache"
     assert context.codex_home == home / ".codex"
+    assert context.t3_home == home / ".t3"
 
 
 def test_tilde_overrides_use_selected_home_fallbacks(
@@ -89,6 +94,7 @@ def test_tilde_overrides_use_selected_home_fallbacks(
             "XDG_CONFIG_HOME": "~/.config",
             "XDG_STATE_HOME": "~/.local/state",
             "XDG_CACHE_HOME": "~/.cache",
+            "T3CODE_HOME": "~/.t3",
         },
         system="Linux",
     )
@@ -96,6 +102,7 @@ def test_tilde_overrides_use_selected_home_fallbacks(
     assert context.config_home == selected_home / ".config"
     assert context.state_home == selected_home / ".local" / "state"
     assert context.cache_home == selected_home / ".cache"
+    assert context.t3_home == selected_home / ".t3"
 
 
 def test_explicit_home_keeps_conventional_fallbacks(tmp_path: Path) -> None:
@@ -105,6 +112,7 @@ def test_explicit_home_keeps_conventional_fallbacks(tmp_path: Path) -> None:
 
     assert context.config_home == home / ".config"
     assert context.codex_home == home / ".codex"
+    assert context.t3_home == home / ".t3"
 
 def test_agent_skill_target_stays_inside_home(tmp_path: Path) -> None:
     context = UserPathContext.from_environment(

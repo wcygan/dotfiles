@@ -14,13 +14,19 @@ from dotfiles_setup.links import link_config, managed_links
 
 
 def environment(
-    home: Path, *, xdg: Path | None = None, codex: Path | None = None
+    home: Path,
+    *,
+    xdg: Path | None = None,
+    codex: Path | None = None,
+    t3_home: Path | None = None,
 ) -> dict[str, str]:
     values = {"HOME": str(home)}
     if xdg is not None:
         values["XDG_CONFIG_HOME"] = str(xdg)
     if codex is not None:
         values["CODEX_HOME"] = str(codex)
+    if t3_home is not None:
+        values["T3CODE_HOME"] = str(t3_home)
     return values
 
 
@@ -74,7 +80,13 @@ def test_darwin_uses_application_support_for_vscode(tmp_path: Path) -> None:
 def test_relative_config_overrides_fall_back_inside_home(tmp_path: Path) -> None:
     home = tmp_path / "home"
     values = environment(home)
-    values.update({"XDG_CONFIG_HOME": "relative-config", "CODEX_HOME": "relative-codex"})
+    values.update(
+        {
+            "XDG_CONFIG_HOME": "relative-config",
+            "CODEX_HOME": "relative-codex",
+            "T3CODE_HOME": "relative-t3",
+        }
+    )
 
     link_config(Path.cwd(), environ=values, system="Linux")
 
@@ -86,8 +98,11 @@ def test_relative_config_overrides_fall_back_inside_home(tmp_path: Path) -> None
     assert (home / ".codex" / "AGENTS.md").is_symlink()
     assert (home / ".claude" / "CLAUDE.md").is_symlink()
     assert (home / ".gemini" / "AGENTS.md").is_symlink()
+    assert (home / ".t3" / "userdata" / "settings.json").is_file()
+    assert (home / ".t3" / "userdata" / "client-settings.json").is_file()
     assert not (Path.cwd() / "relative-config").exists()
     assert not (Path.cwd() / "relative-codex").exists()
+    assert not (Path.cwd() / "relative-t3").exists()
 
 
 def test_existing_files_are_backed_up_and_symlinks_are_replaced(tmp_path: Path) -> None:
@@ -606,44 +621,244 @@ def test_antigravity_skills_rejects_invalid_entries_type(tmp_path: Path) -> None
 
 @pytest.mark.parametrize("system", ["Darwin", "Linux"])
 def test_t3_default_is_private_and_respects_home(tmp_path: Path, system: str) -> None:
+    repo = Path.cwd()
     home = tmp_path / "home"
     values = environment(home, xdg=tmp_path / "xdg", codex=tmp_path / "codex")
     settings = home / ".t3" / "userdata" / "settings.json"
+    client_settings = home / ".t3" / "userdata" / "client-settings.json"
+    expected_settings = json.loads((repo / "config" / "t3" / "settings.json").read_text())
+    expected_client_settings = json.loads(
+        (repo / "config" / "t3" / "client-settings.json").read_text()
+    )
+
     preview: list[str] = []
-    link_config(Path.cwd(), environ=values, system=system, dry_run=True, output=preview.append)
-    assert any("T3 Code default permissions" in line and str(settings) in line for line in preview)
+    link_config(repo, environ=values, system=system, dry_run=True, output=preview.append)
+    assert any("T3 Code settings" in line and str(settings) in line for line in preview)
+    assert any(
+        "T3 Code client settings" in line and str(client_settings) in line for line in preview
+    )
     assert not settings.exists()
+    assert not client_settings.exists()
 
-    link_config(Path.cwd(), environ=values, system=system)
-    assert json.loads(settings.read_text()) == {"defaultRuntimeMode": "full-access"}
+    link_config(repo, environ=values, system=system)
+    loaded_settings = json.loads(settings.read_text())
+    assert loaded_settings == expected_settings
+    assert "defaultThreadEnvMode" not in loaded_settings
+    assert "worktreeSubmodules" not in loaded_settings
     assert settings.stat().st_mode & 0o777 == 0o600
+    assert json.loads(client_settings.read_text()) == expected_client_settings
+    assert client_settings.stat().st_mode & 0o777 == 0o600
 
 
-def test_t3_preserves_project_overrides_and_other_preferences(tmp_path: Path) -> None:
+def test_t3_honors_t3code_home_override(tmp_path: Path) -> None:
+    repo = Path.cwd()
+    home = tmp_path / "home"
+    t3_home = tmp_path / "custom-t3"
+    values = environment(home, t3_home=t3_home)
+    settings = t3_home / "userdata" / "settings.json"
+    client_settings = t3_home / "userdata" / "client-settings.json"
+
+    preview: list[str] = []
+    link_config(repo, environ=values, system="Darwin", dry_run=True, output=preview.append)
+    assert any(str(settings) in line for line in preview)
+    assert any(str(client_settings) in line for line in preview)
+    assert not t3_home.exists()
+
+    link_config(repo, environ=values, system="Darwin", now=lambda: 456)
+    assert settings.is_file()
+    assert client_settings.is_file()
+    assert settings.stat().st_mode & 0o777 == 0o600
+    assert client_settings.stat().st_mode & 0o777 == 0o600
+    assert json.loads(settings.read_text()) == json.loads(
+        (repo / "config" / "t3" / "settings.json").read_text()
+    )
+    assert json.loads(client_settings.read_text()) == json.loads(
+        (repo / "config" / "t3" / "client-settings.json").read_text()
+    )
+    assert not (home / ".t3").exists()
+
+    second: list[str] = []
+    settings_ino = settings.stat().st_ino
+    client_ino = client_settings.stat().st_ino
+    link_config(repo, environ=values, system="Darwin", now=lambda: 457, output=second.append)
+    assert any("T3 Code settings already configured" in line for line in second)
+    assert any("T3 Code client settings already configured" in line for line in second)
+    assert settings.stat().st_ino == settings_ino
+    assert client_settings.stat().st_ino == client_ino
+    assert not list((t3_home / "userdata").glob("*.backup.*"))
+
+
+def test_t3_preserves_project_overrides_and_deep_merges_nested_objects(tmp_path: Path) -> None:
+    repo = Path.cwd()
     home = tmp_path / "home"
     settings = home / ".t3" / "userdata" / "settings.json"
     settings.parent.mkdir(parents=True)
+    expected = json.loads((repo / "config" / "t3" / "settings.json").read_text())
     original = {
         "defaultRuntimeMode": "approval-required",
         "projectSettingsOverrides": {"café": {"defaultRuntimeMode": "approval-required"}},
         "defaultThreadEnvMode": "worktree",
+        "mcpServers": {"computer-use": {"command": "/Applications/T3.app/bin/cu"}},
+        "providerInstances": {"claudeAgent": {"config": {"binaryPath": "/local/claude"}}},
+        "defaultModelSelection": None,
+        "fallbackModelSelection": "legacy-scalar",
+        "reviewGuideModelSelection": {
+            "instanceId": "codex",
+            "model": "old-model",
+            "options": [{"id": "effort", "value": "low"}],
+            "localSiblingKey": "preserve-me",
+        },
+        "disabledAgentMcpServers": ["old-server"],
+        "storageCleanup": {
+            "worktreeKeepWhen": "any-local-files",
+            "worktreeAfterDays": True,
+            "worktreeOnMerge": 1,
+            "customSiblingKey": "keep-local",
+        },
     }
     prior = json.dumps(original, indent=2, ensure_ascii=False) + "\n"
     settings.write_text(prior)
     settings.chmod(0o600)
     values = environment(home)
-    link_config(Path.cwd(), environ=values, system="Darwin", now=lambda: 456)
-    assert json.loads(settings.read_text()) == {**original, "defaultRuntimeMode": "full-access"}
-    assert settings.read_text() == prior.replace("approval-required", "full-access", 1)
+
+    link_config(repo, environ=values, system="Darwin", now=lambda: 456)
+
+    updated = json.loads(settings.read_text())
+    assert updated["defaultRuntimeMode"] == "full-access"
+    assert updated["projectSettingsOverrides"] == original["projectSettingsOverrides"]
+    assert updated["defaultThreadEnvMode"] == "worktree"
+    assert updated["mcpServers"] == original["mcpServers"]
+    assert updated["providerInstances"] == original["providerInstances"]
+    assert updated["defaultModelSelection"] == expected["defaultModelSelection"]
+    assert updated["fallbackModelSelection"] == expected["fallbackModelSelection"]
+    assert updated["disabledAgentMcpServers"] == expected["disabledAgentMcpServers"]
+    assert updated["favorites"] == expected["favorites"]
+    assert updated["reviewGuideModelSelection"] == {
+        **expected["reviewGuideModelSelection"],
+        "localSiblingKey": "preserve-me",
+    }
+    assert updated["storageCleanup"] == {
+        **expected["storageCleanup"],
+        "customSiblingKey": "keep-local",
+    }
+    # Strict types: int vs bool were corrected rather than treated as equal.
+    assert type(updated["storageCleanup"]["worktreeAfterDays"]) is int
+    assert type(updated["storageCleanup"]["worktreeOnMerge"]) is bool
+    # Key order and Unicode formatting preserved.
+    assert list(updated)[:5] == [
+        "defaultRuntimeMode",
+        "projectSettingsOverrides",
+        "defaultThreadEnvMode",
+        "mcpServers",
+        "providerInstances",
+    ]
+    assert "café" in settings.read_text()
     assert settings.with_name("settings.json.backup.456").read_text() == prior
     assert settings.stat().st_mode & 0o777 == 0o600
 
     # T3 may reformat the file. Leave the application's version untouched.
-    settings.write_text(json.dumps(json.loads(settings.read_text())))
+    settings.write_text(json.dumps(updated))
     before = settings.stat()
-    link_config(Path.cwd(), environ=values, system="Darwin", now=lambda: 457)
+    second: list[str] = []
+    link_config(repo, environ=values, system="Darwin", now=lambda: 457, output=second.append)
+    assert any("T3 Code settings already configured" in line for line in second)
     assert settings.stat().st_ino == before.st_ino
     assert not settings.with_name("settings.json.backup.457").exists()
+
+
+def test_t3_client_settings_preserves_machine_local_keys_and_is_idempotent(
+    tmp_path: Path,
+) -> None:
+    repo = Path.cwd()
+    home = tmp_path / "home"
+    client_settings = home / ".t3" / "userdata" / "client-settings.json"
+    client_settings.parent.mkdir(parents=True)
+    expected = json.loads((repo / "config" / "t3" / "client-settings.json").read_text())
+    original = {
+        "voiceMicrophones": [{"deviceId": "hw-mic-1", "label": "Studio Mic café"}],
+        "onboardingCompletedAt": "2026-01-15T12:00:00Z",
+        "browserProfiles": {"default": {"path": "/local/profile"}},
+        "chatWidth": "compact",
+        "snapShotEnabled": 1,
+        "telemetryTier": "full",
+    }
+    prior = json.dumps(original, indent=2, ensure_ascii=False) + "\n"
+    client_settings.write_text(prior)
+    client_settings.chmod(0o600)
+    values = environment(home)
+
+    link_config(repo, environ=values, system="Darwin", now=lambda: 456)
+
+    updated = json.loads(client_settings.read_text())
+    assert updated == {**original, **expected}
+    assert type(updated["snapShotEnabled"]) is bool
+    assert list(updated)[:3] == [
+        "voiceMicrophones",
+        "onboardingCompletedAt",
+        "browserProfiles",
+    ]
+    assert "Studio Mic café" in client_settings.read_text()
+    assert client_settings.with_name("client-settings.json.backup.456").read_text() == prior
+    assert client_settings.stat().st_mode & 0o777 == 0o600
+
+    before = client_settings.stat()
+    second: list[str] = []
+    link_config(repo, environ=values, system="Darwin", now=lambda: 457, output=second.append)
+    assert any("T3 Code client settings already configured" in line for line in second)
+    assert client_settings.stat().st_ino == before.st_ino
+    assert not client_settings.with_name("client-settings.json.backup.457").exists()
+
+
+@pytest.mark.parametrize("filename", ["settings.json", "client-settings.json"])
+@pytest.mark.parametrize("contents", ["{broken", "[]"])
+def test_invalid_t3_settings_abort_before_linking(
+    tmp_path: Path, filename: str, contents: str
+) -> None:
+    home = tmp_path / "home"
+    target = home / ".t3" / "userdata" / filename
+    target.parent.mkdir(parents=True)
+    target.write_text(contents)
+    with pytest.raises(LinkError, match="JSON"):
+        link_config(Path.cwd(), environ=environment(home), system="Linux")
+    assert target.read_text() == contents
+    assert not (home / ".tmux.conf").is_symlink()
+
+
+@pytest.mark.parametrize("filename", ["settings.json", "client-settings.json"])
+def test_t3_rejects_symlink_outside_home_and_t3code_home_scope(
+    tmp_path: Path, filename: str
+) -> None:
+    # Default HOME scope rejects symlinks resolving outside HOME.
+    home = tmp_path / "home"
+    default_target = home / ".t3" / "userdata" / filename
+    default_target.parent.mkdir(parents=True)
+    outside = tmp_path / f"outside-{filename}"
+    outside.write_text("{}\n")
+    default_target.symlink_to(outside)
+
+    with pytest.raises(LinkError, match="resolves outside HOME"):
+        link_config(Path.cwd(), environ=environment(home), system="Linux")
+    assert outside.read_text() == "{}\n"
+
+    # Custom T3CODE_HOME outside HOME rejects symlinks resolving outside T3CODE_HOME,
+    # while allowing symlinks resolving inside T3CODE_HOME.
+    home2 = tmp_path / "home2"
+    t3_home = tmp_path / "custom-t3"
+    custom_target = t3_home / "userdata" / filename
+    custom_target.parent.mkdir(parents=True)
+    custom_target.symlink_to(outside)
+
+    with pytest.raises(LinkError, match="resolves outside T3CODE_HOME"):
+        link_config(Path.cwd(), environ=environment(home2, t3_home=t3_home), system="Linux")
+    assert outside.read_text() == "{}\n"
+
+    inside = t3_home / f"real-{filename}"
+    inside.write_text('{"localOnly": true}\n')
+    custom_target.unlink()
+    custom_target.symlink_to(inside)
+    link_config(Path.cwd(), environ=environment(home2, t3_home=t3_home), system="Linux")
+    assert custom_target.is_symlink()
+    assert json.loads(inside.read_text())["localOnly"] is True
 
 
 @pytest.mark.parametrize(
@@ -685,18 +900,6 @@ def test_claude_settings_are_minimums_that_preserve_other_preferences(
     before = settings.stat()
     link_config(Path.cwd(), environ=environment(home), system="Darwin", now=lambda: 457)
     assert settings.stat().st_ino == before.st_ino
-
-
-@pytest.mark.parametrize("contents", ["{broken", "[]"])
-def test_invalid_t3_settings_abort_before_linking(tmp_path: Path, contents: str) -> None:
-    home = tmp_path / "home"
-    settings = home / ".t3" / "userdata" / "settings.json"
-    settings.parent.mkdir(parents=True)
-    settings.write_text(contents)
-    with pytest.raises(LinkError, match="JSON"):
-        link_config(Path.cwd(), environ=environment(home), system="Linux")
-    assert settings.read_text() == contents
-    assert not (home / ".tmux.conf").is_symlink()
 
 
 def test_opencode_links_preserve_machine_local_state_and_avoid_skills_shadowing(

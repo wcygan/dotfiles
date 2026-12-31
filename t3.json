@@ -1,0 +1,49 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "defaultThreadEnvMode": "worktree",
+  "worktreeSubmodules": "none",
+  "scripts": [
+    {
+      "name": "Test",
+      "command": "make test-pre",
+      "icon": "test"
+    },
+    {
+      "name": "Test Local",
+      "command": "make test-local",
+      "icon": "test"
+    },
+    {
+      "name": "Syntax Check",
+      "command": "make test-syntax",
+      "icon": "lint"
+    },
+    {
+      "name": "Flake Eval",
+      "command": "make test-eval",
+      "icon": "build"
+    },
+    {
+      "name": "Link Dry Run",
+      "command": "./bootstrap.sh link --dry-run",
+      "icon": "configure"
+    },
+    {
+      "name": "Doctor",
+      "command": "./bootstrap.sh doctor",
+      "icon": "debug"
+    },
+    {
+      "name": "Docs Dev",
+      "command": "make docs",
+      "icon": "play",
+      "stopOnSettle": true,
+      "previewUrl": "http://localhost:3000/dotfiles/"
+    },
+    {
+      "name": "Docs Build",
+      "command": "make docs-build",
+      "icon": "build"
+    }
+  ]
+}

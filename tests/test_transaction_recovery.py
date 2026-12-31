@@ -42,7 +42,9 @@ def _write_config_templates(repo_root: Path) -> None:
     template.write_text("model = 'test'\n")
     t3 = repo_root / "config" / "t3" / "settings.json"
     t3.parent.mkdir(parents=True)
-    t3.write_text('{"defaultRuntimeMode": "full-access"}')
+    t3.write_text('{"defaultRuntimeMode": "full-access"}\n')
+    t3_client = repo_root / "config" / "t3" / "client-settings.json"
+    t3_client.write_text('{"chatWidth": "full"}\n')
 
 
 def test_missing_source_is_detected_before_any_destination_changes(
@@ -1357,3 +1359,28 @@ def test_recovery_apply_requires_confirmation(tmp_path: Path) -> None:
 
     with pytest.raises(RecoveryError, match="requires both"):
         run_recovery(environ=values, apply=True, yes=False, output=lambda _: None)
+
+
+def test_recovery_restores_t3_configs_under_custom_t3code_home(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    t3_home = tmp_path / "custom-t3"
+    userdata = t3_home / "userdata"
+    userdata.mkdir(parents=True)
+    settings = userdata / "settings.json"
+    client_settings = userdata / "client-settings.json"
+    prior_settings = '{"defaultRuntimeMode": "approval-required"}\n'
+    prior_client = '{"chatWidth": "compact"}\n'
+    settings.write_text(prior_settings)
+    client_settings.write_text(prior_client)
+
+    values = {**_environment(home), "T3CODE_HOME": str(t3_home)}
+    journal = OperationJournal("link", Path.cwd(), environ=values)
+    journal.transition("applying")
+
+    link_config(Path.cwd(), environ=values, system=os.uname().sysname, journal=journal)
+    assert '"full-access"' in settings.read_text()
+    assert '"full"' in client_settings.read_text()
+
+    assert run_recovery(environ=values, apply=True, yes=True, output=lambda _: None) == 0
+    assert settings.read_text() == prior_settings
+    assert client_settings.read_text() == prior_client

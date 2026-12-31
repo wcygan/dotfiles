@@ -266,11 +266,24 @@ remain machine-local outputs rather than repository content. Codex may write
 machine-specific `[projects]` trust entries into the local config; keep those
 out of the tracked template.
 
-Each `./bootstrap.sh install` or `./bootstrap.sh link` sets **Full access** as
-the default for new T3 Code threads. Agents can run commands and edit files
-without approval prompts. Setup merges [the default](config/t3/settings.json)
-into `~/.t3/userdata/settings.json` and preserves project overrides and other
-preferences. Existing threads keep their permissions.
+Each `./bootstrap.sh install` or `./bootstrap.sh link` recursively merges
+portable T3 Code preferences into `${T3CODE_HOME:-~/.t3}/userdata/`:
+
+- [T3 Code settings](config/t3/settings.json) into
+  `${T3CODE_HOME:-~/.t3}/userdata/settings.json` (including **Full access** for
+  new threads, auto-pull, fast worktree checkout, idle compaction, review
+  guides, model defaults and favorites, disabled MCP servers, and
+  worktree/browser/log storage cleanup). `defaultThreadEnvMode` and
+  `worktreeSubmodules` stay unset globally so per-repository `t3.json` defaults
+  can apply. Existing threads keep their permissions, and machine-local keys
+  such as `projectSettingsOverrides`, `mcpServers`, `providerInstances`, and
+  unmanaged nested keys are preserved.
+- [T3 Code client settings](config/t3/client-settings.json) into
+  `${T3CODE_HOME:-~/.t3}/userdata/client-settings.json` (portable desktop UI
+  preferences such as full chat width, sidebar, queued follow-ups, browser and
+  recording defaults, snapshots, math rendering, and minimal telemetry),
+  preserving machine-local keys such as `voiceMicrophones`,
+  `onboardingCompletedAt`, and `browserProfiles`.
 
 Pi credentials, sessions, models, and global catalogs remain machine-local
 state.

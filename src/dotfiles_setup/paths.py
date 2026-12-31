@@ -18,6 +18,7 @@ class UserPathContext:
     state_home: Path
     cache_home: Path
     codex_home: Path
+    t3_home: Path
     platform: str
 
     @classmethod
@@ -49,6 +50,9 @@ class UserPathContext:
             ),
             codex_home=_absolute_override(
                 values.get("CODEX_HOME", ""), resolved_home / ".codex"
+            ),
+            t3_home=_absolute_override(
+                values.get("T3CODE_HOME", ""), resolved_home / ".t3"
             ),
             platform=system or platform.system(),
         )

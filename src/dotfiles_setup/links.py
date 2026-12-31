@@ -58,6 +58,7 @@ def vscode_config_home(home: Path, config_home: Path, system: str) -> Path:
         state_home=home / ".local" / "state",
         cache_home=home / ".cache",
         codex_home=home / ".codex",
+        t3_home=home / ".t3",
         platform=system,
     )
     return context.vscode_config_home
@@ -237,12 +238,27 @@ CLAUDE_MINIMUM_SETTINGS: Mapping[str, float] = {
 
 
 # Only these settings are managed. The applications own the rest of each file.
-JSON_CONFIG_PATHS = {
-    "claude-settings": Path(".claude/settings.json"),
-    "antigravity-config": Path(".gemini/config/config.json"),
-    "antigravity-skills": Path(".gemini/config/skills.json"),
-    "t3-settings": Path(".t3/userdata/settings.json"),
-}
+def json_config_paths(context: UserPathContext) -> dict[str, tuple[Path, Path]]:
+    """Return each managed JSON config destination and its symlink scope root."""
+
+    t3_scope = context.home if context.t3_home.is_relative_to(context.home) else context.t3_home
+    return {
+        "claude-settings": (context.home / ".claude" / "settings.json", context.home),
+        "antigravity-config": (
+            context.home / ".gemini" / "config" / "config.json",
+            context.home,
+        ),
+        "antigravity-skills": (
+            context.home / ".gemini" / "config" / "skills.json",
+            context.home,
+        ),
+        "t3-settings": (context.t3_home / "userdata" / "settings.json", t3_scope),
+        "t3-client-settings": (
+            context.t3_home / "userdata" / "client-settings.json",
+            t3_scope,
+        ),
+    }
+
 
 ANTIGRAVITY_SHARED_SKILLS_PATH = "~/.agents/skills"
 
@@ -257,6 +273,49 @@ def _json_object(contents: str, path: Path) -> dict[str, object]:
     return loaded
 
 
+def _json_values_equal(left: object, right: object) -> bool:
+    """Compare parsed JSON values with strict types (for example, bool != int)."""
+
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict) and isinstance(right, dict):
+        if left.keys() != right.keys():
+            return False
+        return all(_json_values_equal(left[key], right[key]) for key in left)
+    if isinstance(left, list) and isinstance(right, list):
+        if len(left) != len(right):
+            return False
+        return all(_json_values_equal(a, b) for a, b in zip(left, right, strict=True))
+    return left == right
+
+
+def _clone_json(value: object) -> object:
+    if isinstance(value, Mapping):
+        return {key: _clone_json(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_clone_json(item) for item in value]
+    return value
+
+
+def _deep_merge_mapping(target: dict[str, object], updates: Mapping[str, object]) -> bool:
+    """Merge updates into target recursively, preserving unmanaged nested keys."""
+
+    changed = False
+    for key, value in updates.items():
+        if isinstance(value, Mapping):
+            existing = target.get(key)
+            if isinstance(existing, dict):
+                if _deep_merge_mapping(existing, value):
+                    changed = True
+            else:
+                target[key] = _clone_json(value)
+                changed = True
+        elif key not in target or not _json_values_equal(target[key], value):
+            target[key] = _clone_json(value)
+            changed = True
+    return changed
+
+
 def _at_least(current: object, minimum: float) -> float:
     if isinstance(current, int | float) and not isinstance(current, bool):
         return max(current, minimum)
@@ -264,7 +323,7 @@ def _at_least(current: object, minimum: float) -> float:
 
 
 def _prepare_json_config(
-    home: Path,
+    context: UserPathContext,
     source: str,
     label: str,
     settings: Mapping[str, object],
@@ -273,12 +332,13 @@ def _prepare_json_config(
     minimums: Mapping[str, float] = {},
     output: Output,
 ) -> _PreparedFile | None:
-    config_path = home / JSON_CONFIG_PATHS[source]
+    config_path, scope_root = json_config_paths(context)[source]
     try:
-        selected = capture_scoped_file_input(config_path, scope_root=home)
+        selected = capture_scoped_file_input(config_path, scope_root=scope_root)
     except FileInputOutsideScopeError as error:
+        scope_name = "HOME" if scope_root == context.home else "T3CODE_HOME"
         raise LinkError(
-            f"{label} config symlink resolves outside HOME: "
+            f"{label} config symlink resolves outside {scope_name}: "
             f"{error.visible_path} -> {error.effective_path}; "
             "preserved without changes"
         ) from error
@@ -294,20 +354,16 @@ def _prepare_json_config(
             raise LinkError(f"Config {section} must be a JSON object ({config_path})")
         target = nested
 
-    settings = {
+    effective_settings = {
         **settings,
         **{key: _at_least(target.get(key), minimum) for key, minimum in minimums.items()},
     }
-    if all(
-        key in target and type(target[key]) is type(value) and target[key] == value
-        for key, value in settings.items()
-    ):
+    if not _deep_merge_mapping(target, effective_settings):
         output(f"-> {label} already configured in {config_path}")
         return None
-    target.update(settings)
     # Match each application's key order and Unicode formatting so only the
     # managed settings change.
-    if source in {"claude-settings", "t3-settings"}:
+    if source in {"claude-settings", "t3-settings", "t3-client-settings"}:
         updated = json.dumps(data, indent=2, ensure_ascii=False)
     else:
         updated = json.dumps(data, indent=2, sort_keys=True)
@@ -323,10 +379,12 @@ def _prepare_json_config(
     return _PreparedFile(mutation, f"-> {action} {label} in {config_path}")
 
 
-def _prepare_antigravity_skills(home: Path, *, output: Output) -> _PreparedFile | None:
-    config_path = home / JSON_CONFIG_PATHS["antigravity-skills"]
+def _prepare_antigravity_skills(
+    context: UserPathContext, *, output: Output
+) -> _PreparedFile | None:
+    config_path, scope_root = json_config_paths(context)["antigravity-skills"]
     try:
-        selected = capture_scoped_file_input(config_path, scope_root=home)
+        selected = capture_scoped_file_input(config_path, scope_root=scope_root)
     except FileInputOutsideScopeError as error:
         raise LinkError(
             "Antigravity shared skills config symlink resolves outside HOME: "
@@ -346,7 +404,7 @@ def _prepare_antigravity_skills(home: Path, *, output: Output) -> _PreparedFile 
     equivalent_paths = {
         ANTIGRAVITY_SHARED_SKILLS_PATH,
         f"{ANTIGRAVITY_SHARED_SKILLS_PATH}/",
-        str(home / ".agents" / "skills"),
+        str(context.home / ".agents" / "skills"),
     }
     if any(
         isinstance(entry, dict) and entry.get("path") in equivalent_paths
@@ -401,8 +459,7 @@ def _prepare_codex_template(repo_root: Path, codex_home: Path) -> _PreparedFile 
 def _show_dry_run(
     inventory: tuple[Link, ...],
     repo_root: Path,
-    codex_home: Path,
-    home: Path,
+    context: UserPathContext,
     *,
     output: Output,
 ) -> None:
@@ -421,21 +478,26 @@ def _show_dry_run(
             output("      (would replace existing symlink)")
         elif state is not DestinationState.ABSENT:
             output(f"      (would backup existing {link.destination})")
+    home = context.home
+    codex_home = context.codex_home
+    json_configs = json_config_paths(context)
     npmrc = home / ".npmrc"
     output(f"[DRY] Would ensure npm global prefix in {npmrc}: ${{HOME}}/.local")
     output("[DRY] Would ensure npm minimum release age: 1 day")
     output(f"[DRY] Would ensure npm global directories exist under: {home / '.local'}")
-    antigravity_config = home / JSON_CONFIG_PATHS["antigravity-config"]
+    antigravity_config, _ = json_configs["antigravity-config"]
     output(f"[DRY] Would ensure Antigravity Turbo mode in {antigravity_config}")
-    antigravity_skills = home / JSON_CONFIG_PATHS["antigravity-skills"]
+    antigravity_skills, _ = json_configs["antigravity-skills"]
     output(f"[DRY] Would ensure Antigravity shared skills in {antigravity_skills}")
-    claude_settings = home / JSON_CONFIG_PATHS["claude-settings"]
+    claude_settings, _ = json_configs["claude-settings"]
     output(
         "[DRY] Would ensure Claude Code transcript retention and skill listing space "
         f"in {claude_settings}"
     )
-    t3_settings = home / JSON_CONFIG_PATHS["t3-settings"]
-    output(f"[DRY] Would ensure T3 Code default permissions for new threads in {t3_settings}")
+    t3_settings, _ = json_configs["t3-settings"]
+    output(f"[DRY] Would ensure T3 Code settings in {t3_settings}")
+    t3_client_settings, _ = json_configs["t3-client-settings"]
+    output(f"[DRY] Would ensure T3 Code client settings in {t3_client_settings}")
     destination = codex_home / "config.toml"
     source = repo_root.resolve() / "config" / "codex" / "config.toml"
     if destination.is_symlink():
@@ -494,7 +556,7 @@ def link_config(
         system=context.platform,
     )
     if dry_run:
-        _show_dry_run(inventory, repo_root, codex_home, home, output=output)
+        _show_dry_run(inventory, repo_root, context, output=output)
         return
 
     missing = [link.source for link in inventory if not link.source.exists()]
@@ -504,28 +566,36 @@ def link_config(
     try:
         prepared_npm = _prepare_npm(home, output=output)
         prepared_antigravity = _prepare_json_config(
-            home,
+            context,
             "antigravity-config",
             "Antigravity Turbo mode",
             ANTIGRAVITY_TURBO_USER_SETTINGS,
             section="userSettings",
             output=output,
         )
-        prepared_antigravity_skills = _prepare_antigravity_skills(home, output=output)
+        prepared_antigravity_skills = _prepare_antigravity_skills(context, output=output)
         prepared_claude = _prepare_json_config(
-            home,
+            context,
             "claude-settings",
             "Claude Code transcript retention and skill listing space",
             {},
             minimums=CLAUDE_MINIMUM_SETTINGS,
             output=output,
         )
-        t3_source = repo_root / "config" / "t3" / "settings.json"
-        prepared_t3 = _prepare_json_config(
-            home,
+        t3_settings_source = repo_root / "config" / "t3" / "settings.json"
+        prepared_t3_settings = _prepare_json_config(
+            context,
             "t3-settings",
-            "T3 Code default permissions for new threads",
-            _json_object(t3_source.read_text(), t3_source),
+            "T3 Code settings",
+            _json_object(t3_settings_source.read_text(), t3_settings_source),
+            output=output,
+        )
+        t3_client_settings_source = repo_root / "config" / "t3" / "client-settings.json"
+        prepared_t3_client_settings = _prepare_json_config(
+            context,
+            "t3-client-settings",
+            "T3 Code client settings",
+            _json_object(t3_client_settings_source.read_text(), t3_client_settings_source),
             output=output,
         )
         prepared_codex = _prepare_codex_template(repo_root, codex_home)
@@ -538,7 +608,8 @@ def link_config(
             prepared_antigravity,
             prepared_antigravity_skills,
             prepared_claude,
-            prepared_t3,
+            prepared_t3_settings,
+            prepared_t3_client_settings,
             prepared_codex,
         )
         if isinstance(prepared, _PreparedFile)
@@ -560,7 +631,7 @@ def link_config(
             mutations,
             journal=journal,
             timestamp=now(),
-            authority_roots=(home, context.config_home, codex_home),
+            authority_roots=(home, context.config_home, codex_home, context.t3_home),
         )
     except MutationExecutionError as error:
         if journal is not None and journal.state not in {"failed", "recovery-needed"}:

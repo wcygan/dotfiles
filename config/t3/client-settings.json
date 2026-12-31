@@ -1,0 +1,13 @@
+{
+  "chatWidth": "full",
+  "boringSidebarEnabled": true,
+  "followUpBehavior": "queue",
+  "browserSearchEngine": "google",
+  "usageLimitsShowUsed": true,
+  "browserRecordingShowKeyPresses": true,
+  "browserRecordingShowMousePresses": true,
+  "sidebarProjectSortOrder": "manual",
+  "snapShotEnabled": true,
+  "mathRenderingEnabled": true,
+  "telemetryTier": "minimal"
+}

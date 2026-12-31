@@ -99,11 +99,12 @@ def _validate_file_entry(
             and visible == home / ".npmrc"
             and destination.resolve(strict=False).is_relative_to(home.resolve())
         )
-    elif source in link_inventory.JSON_CONFIG_PATHS:
+    elif source in (json_configs := link_inventory.json_config_paths(context)):
+        expected_visible, scope_root = json_configs[source]
         valid_scope = (
             manifest.get("command") in {"link", "install"}
-            and visible == home / link_inventory.JSON_CONFIG_PATHS[source]
-            and destination.resolve(strict=False).is_relative_to(home.resolve())
+            and visible == expected_visible
+            and destination.resolve(strict=False).is_relative_to(scope_root.resolve())
         )
     elif source == "codex-template":
         valid_scope = (
@@ -182,9 +183,7 @@ def _validate_entries(
     }
     directory_destinations = _allowed_directories(
         allowed,
-        home=home,
-        config_home=context.config_home,
-        codex_home=codex_home,
+        context=context,
         shell_destinations=shell_destinations,
     )
     repository = Path(str(manifest.get("repository_root", ""))).resolve()
@@ -197,7 +196,7 @@ def _validate_entries(
                     break
                 parent = parent.parent
     records: list[RecoveryRecord] = []
-    root_candidates = (home, context.config_home, codex_home)
+    root_candidates = (home, context.config_home, codex_home, context.t3_home)
     roots = tuple(
         root
         for root in root_candidates
@@ -318,20 +317,19 @@ def _capture_recovery_parent_identities(
 def _allowed_directories(
     allowed_links: Mapping[Path, Path],
     *,
-    home: Path,
-    config_home: Path,
-    codex_home: Path,
+    context: UserPathContext,
     shell_destinations: set[Path],
 ) -> set[Path]:
-    roots = (home, config_home, codex_home)
+    home = context.home
+    roots = (home, context.config_home, context.codex_home, context.t3_home)
     destinations = {
         *allowed_links,
         *shell_destinations,
         home / ".npmrc",
-        *(home / path for path in link_inventory.JSON_CONFIG_PATHS.values()),
+        *(path for path, _ in link_inventory.json_config_paths(context).values()),
         home / ".local" / "bin",
         home / ".local" / "lib",
-        codex_home / "config.toml",
+        context.codex_home / "config.toml",
     }
     directories: set[Path] = set()
     for destination in destinations:

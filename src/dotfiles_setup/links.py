@@ -261,6 +261,104 @@ def json_config_paths(context: UserPathContext) -> dict[str, tuple[Path, Path]]:
 
 
 ANTIGRAVITY_SHARED_SKILLS_PATH = "~/.agents/skills"
+SWITCHBLADE_OVERRIDES_HEADER = "# switchblade-overrides v2"
+SWITCHBLADE_GHOSTTY_KEY = "app:/Applications/Ghostty.app"
+SWITCHBLADE_MANAGED_ALIASES: tuple[tuple[str, str], ...] = (
+    ("g", SWITCHBLADE_GHOSTTY_KEY),
+    ("gh", SWITCHBLADE_GHOSTTY_KEY),
+)
+
+
+def switchblade_overrides_path(context: UserPathContext) -> Path:
+    """Return Switchblade's overrides file under HOME.
+
+    Switchblade reads ~/.config/switchblade/overrides.tsv directly rather than
+    following XDG_CONFIG_HOME.
+    """
+
+    return context.home / ".config" / "switchblade" / "overrides.tsv"
+
+
+def _merge_switchblade_overrides(original: str) -> str | None:
+    """Ensure managed Switchblade aliases exist while preserving all other rows.
+
+    Returns the updated TSV text when changes are needed, or None when every
+    managed alias is already present with the expected target and no conflicts.
+    """
+
+    managed = dict(SWITCHBLADE_MANAGED_ALIASES)
+    if not original.strip():
+        lines = [
+            SWITCHBLADE_OVERRIDES_HEADER,
+            *(f"A\t{alias}\t{key}" for alias, key in SWITCHBLADE_MANAGED_ALIASES),
+        ]
+        return "\n".join(lines) + "\n"
+
+    updated_lines: list[str] = []
+    seen_managed: set[str] = set()
+    changed = False
+
+    for raw_line in original.splitlines():
+        line = raw_line.removesuffix("\r")
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            cols = line.split("\t")
+            if len(cols) >= 3 and cols[0] == "A":
+                alias = cols[1].strip().lower()
+                if alias in managed:
+                    expected_row = f"A\t{alias}\t{managed[alias]}"
+                    if alias in seen_managed:
+                        changed = True
+                        continue
+                    seen_managed.add(alias)
+                    if line != expected_row:
+                        updated_lines.append(expected_row)
+                        changed = True
+                    else:
+                        updated_lines.append(line)
+                    continue
+        updated_lines.append(line)
+
+    for alias, key in SWITCHBLADE_MANAGED_ALIASES:
+        if alias not in seen_managed:
+            updated_lines.append(f"A\t{alias}\t{key}")
+            changed = True
+
+    if not changed:
+        return None
+    return "\n".join(updated_lines) + "\n"
+
+
+def _prepare_switchblade_overrides(
+    context: UserPathContext, *, output: Output
+) -> _PreparedFile | None:
+    if context.platform.lower() != "darwin":
+        return None
+    overrides_path = switchblade_overrides_path(context)
+    try:
+        selected = capture_scoped_file_input(overrides_path, scope_root=context.home)
+    except FileInputOutsideScopeError as error:
+        raise LinkError(
+            "Switchblade overrides symlink resolves outside HOME: "
+            f"{error.visible_path} -> {error.effective_path}; "
+            "preserved without changes"
+        ) from error
+    captured = selected.captured
+    original = captured.contents.decode() if captured.contents is not None else ""
+    updated = _merge_switchblade_overrides(original)
+    if updated is None:
+        output(f"-> Switchblade Ghostty aliases already configured in {overrides_path}")
+        return None
+    mutation = FileMutation(
+        destination=selected.effective_path,
+        visible_destination=overrides_path,
+        source="switchblade-overrides",
+        contents=updated.encode(),
+        mode=captured.state.mode if captured.state.mode is not None else 0o600,
+        precondition=captured.state,
+    )
+    action = "Configured" if captured.state.kind == "absent" else "Updated"
+    return _PreparedFile(mutation, f"-> {action} Switchblade Ghostty aliases in {overrides_path}")
 
 
 def _json_object(contents: str, path: Path) -> dict[str, object]:
@@ -498,6 +596,9 @@ def _show_dry_run(
     output(f"[DRY] Would ensure T3 Code settings in {t3_settings}")
     t3_client_settings, _ = json_configs["t3-client-settings"]
     output(f"[DRY] Would ensure T3 Code client settings in {t3_client_settings}")
+    if context.platform.lower() == "darwin":
+        overrides_path = switchblade_overrides_path(context)
+        output(f"[DRY] Would ensure Switchblade Ghostty aliases (g, gh) in {overrides_path}")
     destination = codex_home / "config.toml"
     source = repo_root.resolve() / "config" / "codex" / "config.toml"
     if destination.is_symlink():
@@ -598,6 +699,7 @@ def link_config(
             _json_object(t3_client_settings_source.read_text(), t3_client_settings_source),
             output=output,
         )
+        prepared_switchblade = _prepare_switchblade_overrides(context, output=output)
         prepared_codex = _prepare_codex_template(repo_root, codex_home)
     except (MutationExecutionError, OSError, UnicodeError) as error:
         raise LinkError(f"cannot prepare link setup: {error}") from error
@@ -610,6 +712,7 @@ def link_config(
             prepared_claude,
             prepared_t3_settings,
             prepared_t3_client_settings,
+            prepared_switchblade,
             prepared_codex,
         )
         if isinstance(prepared, _PreparedFile)

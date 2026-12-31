@@ -609,13 +609,14 @@ def test_t3_default_is_private_and_respects_home(tmp_path: Path, system: str) ->
     home = tmp_path / "home"
     values = environment(home, xdg=tmp_path / "xdg", codex=tmp_path / "codex")
     settings = home / ".t3" / "userdata" / "settings.json"
+    expected = json.loads((Path.cwd() / "config" / "t3" / "settings.json").read_text())
     preview: list[str] = []
     link_config(Path.cwd(), environ=values, system=system, dry_run=True, output=preview.append)
-    assert any("T3 Code default permissions" in line and str(settings) in line for line in preview)
+    assert any("T3 Code portable defaults" in line and str(settings) in line for line in preview)
     assert not settings.exists()
 
     link_config(Path.cwd(), environ=values, system=system)
-    assert json.loads(settings.read_text()) == {"defaultRuntimeMode": "full-access"}
+    assert json.loads(settings.read_text()) == expected
     assert settings.stat().st_mode & 0o777 == 0o600
 
 
@@ -623,6 +624,7 @@ def test_t3_preserves_project_overrides_and_other_preferences(tmp_path: Path) ->
     home = tmp_path / "home"
     settings = home / ".t3" / "userdata" / "settings.json"
     settings.parent.mkdir(parents=True)
+    expected = json.loads((Path.cwd() / "config" / "t3" / "settings.json").read_text())
     original = {
         "defaultRuntimeMode": "approval-required",
         "projectSettingsOverrides": {"café": {"defaultRuntimeMode": "approval-required"}},
@@ -633,8 +635,12 @@ def test_t3_preserves_project_overrides_and_other_preferences(tmp_path: Path) ->
     settings.chmod(0o600)
     values = environment(home)
     link_config(Path.cwd(), environ=values, system="Darwin", now=lambda: 456)
-    assert json.loads(settings.read_text()) == {**original, "defaultRuntimeMode": "full-access"}
-    assert settings.read_text() == prior.replace("approval-required", "full-access", 1)
+    assert json.loads(settings.read_text()) == {**original, **expected}
+    assert list(json.loads(settings.read_text()))[:3] == [
+        "defaultRuntimeMode",
+        "projectSettingsOverrides",
+        "defaultThreadEnvMode",
+    ]
     assert settings.with_name("settings.json.backup.456").read_text() == prior
     assert settings.stat().st_mode & 0o777 == 0o600
 
@@ -644,6 +650,35 @@ def test_t3_preserves_project_overrides_and_other_preferences(tmp_path: Path) ->
     link_config(Path.cwd(), environ=values, system="Darwin", now=lambda: 457)
     assert settings.stat().st_ino == before.st_ino
     assert not settings.with_name("settings.json.backup.457").exists()
+
+
+@pytest.mark.parametrize(
+    ("retention", "expected_retention"),
+    [
+        (None, 365),
+        (92, 365),
+        (730, 730),
+        ("unlimited", "unlimited"),
+        ("92", 365),
+        (True, 365),
+    ],
+)
+def test_t3_usage_retention_is_a_minimum_that_preserves_unlimited(
+    tmp_path: Path,
+    retention: object,
+    expected_retention: object,
+) -> None:
+    home = tmp_path / "home"
+    settings = home / ".t3" / "userdata" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    original: dict[str, object] = {"defaultRuntimeMode": "full-access"}
+    if retention is not None:
+        original["usageHistoryRetentionDays"] = retention
+    settings.write_text(json.dumps(original, indent=2) + "\n")
+    settings.chmod(0o600)
+
+    link_config(Path.cwd(), environ=environment(home), system="Darwin", now=lambda: 456)
+    assert json.loads(settings.read_text())["usageHistoryRetentionDays"] == expected_retention
 
 
 @pytest.mark.parametrize(

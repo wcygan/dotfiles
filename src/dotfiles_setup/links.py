@@ -257,7 +257,9 @@ def _json_object(contents: str, path: Path) -> dict[str, object]:
     return loaded
 
 
-def _at_least(current: object, minimum: float) -> float:
+def _at_least(current: object, minimum: float, *, allow_unlimited: bool = False) -> object:
+    if allow_unlimited and current == "unlimited":
+        return current
     if isinstance(current, int | float) and not isinstance(current, bool):
         return max(current, minimum)
     return minimum
@@ -271,6 +273,7 @@ def _prepare_json_config(
     *,
     section: str | None = None,
     minimums: Mapping[str, float] = {},
+    allow_unlimited: frozenset[str] = frozenset(),
     output: Output,
 ) -> _PreparedFile | None:
     config_path = home / JSON_CONFIG_PATHS[source]
@@ -296,7 +299,10 @@ def _prepare_json_config(
 
     settings = {
         **settings,
-        **{key: _at_least(target.get(key), minimum) for key, minimum in minimums.items()},
+        **{
+            key: _at_least(target.get(key), minimum, allow_unlimited=key in allow_unlimited)
+            for key, minimum in minimums.items()
+        },
     }
     if all(
         key in target and type(target[key]) is type(value) and target[key] == value
@@ -435,7 +441,7 @@ def _show_dry_run(
         f"in {claude_settings}"
     )
     t3_settings = home / JSON_CONFIG_PATHS["t3-settings"]
-    output(f"[DRY] Would ensure T3 Code default permissions for new threads in {t3_settings}")
+    output(f"[DRY] Would ensure T3 Code portable defaults in {t3_settings}")
     destination = codex_home / "config.toml"
     source = repo_root.resolve() / "config" / "codex" / "config.toml"
     if destination.is_symlink():
@@ -521,11 +527,23 @@ def link_config(
             output=output,
         )
         t3_source = repo_root / "config" / "t3" / "settings.json"
+        t3_defaults = _json_object(t3_source.read_text(), t3_source)
+        t3_minimums: dict[str, float] = {}
+        retention = t3_defaults.get("usageHistoryRetentionDays")
+        if isinstance(retention, int | float) and not isinstance(retention, bool):
+            t3_defaults = {
+                key: value
+                for key, value in t3_defaults.items()
+                if key != "usageHistoryRetentionDays"
+            }
+            t3_minimums["usageHistoryRetentionDays"] = retention
         prepared_t3 = _prepare_json_config(
             home,
             "t3-settings",
-            "T3 Code default permissions for new threads",
-            _json_object(t3_source.read_text(), t3_source),
+            "T3 Code portable defaults",
+            t3_defaults,
+            minimums=t3_minimums,
+            allow_unlimited=frozenset({"usageHistoryRetentionDays"}),
             output=output,
         )
         prepared_codex = _prepare_codex_template(repo_root, codex_home)

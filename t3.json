@@ -1,0 +1,24 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "defaultThreadEnvMode": "worktree",
+  "scripts": [
+    {
+      "name": "Test (pre)",
+      "command": "make test-pre",
+      "icon": "test",
+      "runOnWorktreeCreate": false
+    },
+    {
+      "name": "Test (local)",
+      "command": "make test-local",
+      "icon": "test",
+      "runOnWorktreeCreate": false
+    },
+    {
+      "name": "Doctor",
+      "command": "./bootstrap.sh doctor",
+      "icon": "debug",
+      "runOnWorktreeCreate": false
+    }
+  ]
+}

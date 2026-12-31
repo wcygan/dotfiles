@@ -1,3 +1,10 @@
 {
-  "defaultRuntimeMode": "full-access"
+  "defaultRuntimeMode": "full-access",
+  "defaultAutoPull": true,
+  "idleCompaction": "onReturn",
+  "snoozeLimitedThreads": true,
+  "autoResumeLimitedThreads": true,
+  "reviewGuidesEnabled": true,
+  "reviewGuideInstructions": "Start with correctness risks, concurrency and failure paths. Point to relevant lines and missing tests. Separate confirmed defects from open questions. Group mechanical edits last.",
+  "usageHistoryRetentionDays": 365
 }

@@ -18,7 +18,7 @@ cd dotfiles
 ```
 
 Bootstrap uses Nix Python 3.13 to run setup from this checkout. A full install
-waits for verification. Use `./bootstrap.sh plan` to preview the role and links.
+waits for verification. Use `./bootstrap.sh plan` to preview package and configuration changes.
 
 | Role | Automatic selection | Tools |
 | --- | --- | --- |
@@ -46,6 +46,34 @@ To start Fish from interactive Bash or zsh sessions, opt in during installation.
 ```bash
 ./bootstrap.sh install --shell-handoff
 ```
+
+### Configuration by role
+
+Minimal configures Fish, Starship, direnv, Git, Neovim and tmux. Server adds
+infrastructure shortcuts, Zellij, OpenCode and command-line agent preferences.
+Workstation also configures desktop apps, npm and Bun. Switching to a smaller
+role preserves files outside that role.
+
+Run `./bootstrap.sh plan` in the owning checkout before an upgrade. The
+preview shows missing keys with `+` and changed keys with `~`. It omits
+setting values. Use `./bootstrap.sh link --dry-run` for the full link list.
+Preview shell startup changes with `./bootstrap.sh plan --shell-handoff`.
+
+Every role leaves elevated permissions alone by default.
+`./bootstrap.sh plan --agent-permissions` previews Antigravity Turbo, bypass
+shortcuts for Fish, unrestricted permissions in a new Codex configuration and
+T3 Code full access on workstations. Only pass this flag to `install` or
+`link` if you want those changes. The effects persist. Omitting the flag on
+a later run leaves the existing choices in place.
+
+### Upgrading directory links
+
+Setup backs up the old Git, Fish, Neovim and Zed directory links and creates
+local directories for the selected role. Git now includes shared defaults
+from a writable local file. Your Git identity, Fish variables, Neovim plugin
+lock and Zed history stay on the machine. Setup refreshes Zed and VS Code
+settings and keymaps only while the installed copies remain unedited.
+Run `./bootstrap.sh verify` and repeat the preview after the upgrade.
 
 ### Installing Nix
 
@@ -146,12 +174,12 @@ make profile
 
 `doctor` is an advisory, read-only view of the current host and development
 environment. Missing optional or not-yet-installed state is shown as a warning
-and does not make the command fail. `verify` is strict post-installation
-acceptance: it checks that the user profile comes from this exact checkout,
-required commands and Python 3.13 come from that profile rather than only the
-development shell, managed links resolve to the repository sources for the
-current platform, and Codex configuration remains a regular machine-local
-file. The `install` workflow always runs strict verification last.
+and does not make the command fail. `verify` checks the active profile's
+checkout and executables, Python 3.13, and the selected role's links and
+configuration. Missing or changed managed settings fail verification.
+An install also checks any requested `--shell-handoff` and
+`--agent-permissions` options. Use the same flags on `verify` to check
+those options again.
 
 The workstation gets Rust, Cargo, Clippy, rustfmt and rust-analyzer from
 locked nixpkgs. Explicit toolchain files, `+toolchain` arguments and
@@ -201,7 +229,7 @@ Setup takes the per-user lock and inspects any interrupted operation. It
 builds a candidate with the locked inputs, checks its tools, switches a private
 profile, applies the managed links and verifies the result. A matching role,
 checkout, system, input fingerprint and store path let it skip the build.
-Configuration stays linked to this checkout.
+Portable configuration stays linked to the checkout. Applications keep writable state locally.
 
 ```bash
 ./bootstrap.sh status

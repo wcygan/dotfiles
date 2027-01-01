@@ -28,7 +28,7 @@ def test_cleanup_removes_only_managed_links_and_preserves_local_state(tmp_path: 
     shared_skill.write_text("keep shared skill")
     (codex / "config.toml").write_text("local Codex state")
     (home / ".npmrc").write_text("local npm state")
-    unmanaged = home / ".config" / "zed"
+    unmanaged = home / ".config/zed/extensions/blood"
     unmanaged.unlink()
     unrelated_source = tmp_path / "unrelated-zed"
     unrelated_source.mkdir()
@@ -36,7 +36,8 @@ def test_cleanup_removes_only_managed_links_and_preserves_local_state(tmp_path: 
 
     cleanup_links(repo, environ=values, system="Linux")
 
-    assert not (home / ".config" / "git").exists()
+    assert not (home / ".config/git/config.shared").is_symlink()
+    assert (home / ".config/git/config").is_file()
     assert not (home / ".agents" / "AGENTS.md").exists()
     assert not (codex / "AGENTS.md").exists()
     assert shared_skill.read_text() == "keep shared skill"
@@ -55,7 +56,8 @@ def test_cleanup_dry_run_preserves_managed_link(tmp_path: Path) -> None:
 
     cleanup_links(Path.cwd(), environ=values, system="Darwin", dry_run=True)
 
-    assert settings.is_symlink()
+    assert settings.is_file() and not settings.is_symlink()
+    assert (home / ".tmux.conf").is_symlink()
 
 
 def test_cleanup_preserves_a_link_changed_after_inventory_selection(
@@ -66,7 +68,7 @@ def test_cleanup_preserves_a_link_changed_after_inventory_selection(
     codex = tmp_path / "codex"
     values = environment(home, codex)
     link_config(repo, environ=values, system="Linux")
-    destination = home / ".config" / "git"
+    destination = home / ".config/git/config.shared"
     unrelated = tmp_path / "unrelated"
     unrelated.mkdir()
     real_execute = cleanup_module.execute_mutations

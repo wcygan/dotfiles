@@ -1,5 +1,4 @@
 {
-  "defaultRuntimeMode": "full-access",
   "defaultAutoPull": true,
   "fastWorktreeCheckout": true,
   "idleCompaction": "onReturn",

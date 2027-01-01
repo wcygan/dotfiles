@@ -20,9 +20,12 @@ from dotfiles_setup.generations import ROLES, Generations, detect
 from dotfiles_setup.git_user import configure_git_user
 from dotfiles_setup.installer import run_install, run_mutation, run_recovery_workflow
 from dotfiles_setup.links import link_config
+from dotfiles_setup.manifest import ManifestRepository
+from dotfiles_setup.mutations import MutationExecutionError, preview_mutations
 from dotfiles_setup.nix_profile import NixProfileError, ensure_profile
+from dotfiles_setup.paths import UserPathContext
 from dotfiles_setup.rustup import setup_rustup
-from dotfiles_setup.shell_handoff import configure_shell_handoff
+from dotfiles_setup.shell_handoff import configure_shell_handoff, plan_shell_handoff
 from dotfiles_setup.verify import run_verify
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -113,15 +116,20 @@ def build_parser() -> argparse.ArgumentParser:
     install_parser = subcommands.add_parser("install", help="Run the complete setup workflow")
 
     preview = subcommands.add_parser("plan", help="Preview role and link changes")
+    for command in (preview, install_parser, link_parser, verify):
+        command.add_argument(
+            "--agent-permissions", action="store_true",
+            help="Include persistent elevated agent permissions and Fish bypass shortcuts",
+        )
     for command in (preview, install_parser):
         command.add_argument("--role", choices=ROLES, help="Override automatic role detection")
     for name in ("history", "status", "rollback"):
         subcommands.add_parser(name)
-    install_parser.add_argument(
-        "--shell-handoff",
-        action="store_true",
-        help="Opt in to editing Bash and zsh startup files",
-    )
+    for command in (preview, install_parser, verify):
+        command.add_argument(
+            "--shell-handoff", action="store_true",
+            help="Include the Fish handoff in Bash and zsh startup files",
+        )
     return parser
 
 
@@ -207,15 +215,33 @@ def _handle_agent_skills(args: argparse.Namespace) -> int:
     return run_mutation("agent-skills", REPO_ROOT, install)
 
 
+def _configuration_ready(profiles: Generations) -> bool:
+    pending = ManifestRepository.from_environment(os.environ).pending()
+    if pending is not None:
+        print(f"Recovery needed for {pending.data['command']}. Inspect ./bootstrap.sh recover.")
+        return False
+    if profiles.pending.exists():
+        print("Interrupted profile switch. Rerun install to reconcile.")
+        return False
+    return True
+
+
 def _handle_link(args: argparse.Namespace) -> int:
+    profiles = Generations(REPO_ROOT, os.environ)
+
+    def apply(journal) -> None:
+        if profiles.pending.exists():
+            raise SetupError("Interrupted profile switch. Rerun install to reconcile.")
+        role, _ = profiles.select()
+        link_config(REPO_ROOT, role=role, agent_permissions=args.agent_permissions, journal=journal)
+
     if args.dry_run:
-        try:
-            link_config(REPO_ROOT, dry_run=True)
-        except SetupError as error:
-            print(f"Link setup failed: {error}")
+        if not _configuration_ready(profiles):
             return 1
+        role, _ = profiles.select()
+        link_config(REPO_ROOT, dry_run=True, role=role, agent_permissions=args.agent_permissions)
         return 0
-    return run_mutation("link", REPO_ROOT, lambda journal: link_config(REPO_ROOT, journal=journal))
+    return run_mutation("link", REPO_ROOT, apply)
 
 
 def _handle_recover(args: argparse.Namespace) -> int:
@@ -285,7 +311,9 @@ def _handle_verify(args: argparse.Namespace) -> int:
     elif profiles.active() and not profiles.record(profiles.active())["verified"]:
         print("[FAIL] Incomplete generation. Rerun install.")
         return 1
-    return run_verify(REPO_ROOT)
+    return run_verify(
+        REPO_ROOT, agent_permissions=args.agent_permissions, shell_handoff=args.shell_handoff,
+    )
 
 
 def _profile() -> int:
@@ -318,7 +346,38 @@ def _switch_verified(profiles: Generations, key: str, *, rollback: bool = False)
 
 
 def _handle_install(args: argparse.Namespace) -> int:
-    return run_install(REPO_ROOT, role=args.role or "auto", shell_handoff=args.shell_handoff)
+    return run_install(
+        REPO_ROOT, role=args.role or "auto", shell_handoff=args.shell_handoff,
+        agent_permissions=args.agent_permissions,
+    )
+
+
+def _preview_install_options(args: argparse.Namespace) -> None:
+    """Show writes outside the link step without editing startup files or registering jobs."""
+
+    from dotfiles_setup.nightly_schedule import (
+        schedule_mutations,
+        schedule_requested,
+        schedule_state,
+    )
+
+    context = UserPathContext.from_environment()
+    writes = []
+    if args.shell_handoff:
+        writes.extend(plan_shell_handoff(context.home, os.environ.get("SHELL", "")))
+    if schedule_requested(os.environ):
+        schedule_state(REPO_ROOT, context)
+        writes.extend(schedule_mutations(REPO_ROOT, context, enabled=True))
+        print("  Refresh the enabled nightly scheduler and run its installation probe")
+    if not writes:
+        return
+    try:
+        actions = preview_mutations(tuple(writes), authority_roots=(context.home,))
+    except MutationExecutionError as error:
+        raise SetupError(f"Cannot prepare optional install steps: {error}") from error
+    for action in actions:
+        name = "Back up and update" if action.backup is not None else "Create"
+        print(f"  {name} {action.mutation.destination}")
 
 
 def _generation_command(args: argparse.Namespace) -> int:
@@ -351,6 +410,18 @@ def _generation_command(args: argparse.Namespace) -> int:
         return run_mutation("rollback", REPO_ROOT, rollback)
     else:
         role, reason, build = profiles.plan(getattr(args, "role", None))
+        if args.command == "plan":
+            packages = "build required" if build else "current"
+            print(f"{role.capitalize()} ({reason}) · packages {packages}")
+            if not _configuration_ready(profiles):
+                return 1
+            link_config(
+                REPO_ROOT, dry_run=True, compact=True, role=role,
+                agent_permissions=args.agent_permissions,
+            )
+            _preview_install_options(args)
+            print("No conflicts. No recovery needed.")
+            return 0
         print(f"{role} ({reason})")
         print("Active generation:", active or "none")
         if active:
@@ -364,8 +435,6 @@ def _generation_command(args: argparse.Namespace) -> int:
         print("Packages:", "build required" if build else "current")
         if profiles.pending.exists():
             print("Interrupted switch. Rerun install to reconcile.")
-        if args.command == "plan":
-            link_config(REPO_ROOT, dry_run=True)
     return 0
 
 

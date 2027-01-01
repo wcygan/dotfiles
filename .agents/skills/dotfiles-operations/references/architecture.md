@@ -35,7 +35,8 @@ python3 -B -P -S -m dotfiles_setup <command>
         +--> installer.py: mutation lock, journal, workflow boundaries, and terminal states
         +--> nix_profile.py: exact checkout profile add/upgrade/inspection; skips an upgrade when the flake files and store paths match its `nix-profile.json` record
         +--> paths.py: centralized HOME/XDG/CODEX and platform path resolution
-        +--> links.py: managed destination inventory and config plans
+        +--> links.py: role-specific inventory and shared configuration plan
+        +--> local_state.py: local copies, editor template receipts and directory migration
         +--> cleanup.py: managed uninstall plans
         +--> rustup.py: exact repository Rust pin and rust-analyzer
         +--> agent_skills.py: exact external skill pin and Codex user-scope install
@@ -49,7 +50,9 @@ Setup takes the per-user lock and inspects any interrupted operation. It
 builds a candidate with the locked inputs, checks its tools, switches a private
 profile, applies the managed links and verifies the result. A matching role,
 checkout, system, input fingerprint and store path let it skip the build.
-Configuration stays linked to this checkout.
+Portable settings stay linked to the checkout. Apps can write local state
+without editing the portable settings. The configuration plan compares the
+same inputs for preview, installation and strict verification.
 
 ```bash
 ./bootstrap.sh status
@@ -139,9 +142,12 @@ introduced. Nightly lockfile application alone has explicit update authority.
 
 ### User-owned but managed
 
-- platform-specific links defined only by `links.managed_links(...)`;
-- npm prefix and release-age settings in `~/.npmrc`;
-- Antigravity Turbo permission preset keys in `~/.gemini/config/config.json`
+- role-specific links defined by `links.managed_links(...)`
+- local Git includes and a first-run Neovim plugin lock
+- workstation editor templates with digests in the private setup state directory
+- T3 preferences for workstations, with full access only on explicit request
+- workstation npm prefix and release-age settings in `~/.npmrc`;
+- opt-in Antigravity Turbo permission preset keys in `~/.gemini/config/config.json`
   (preserving machine-local plugins, sidecars, remote control state, and grants);
 - minimum transcript retention and skill listing space in
   `~/.claude/settings.json` (preserving larger values and all other settings);
@@ -181,8 +187,10 @@ Strict verification checks:
 - required and representative executables in the matched profile store output;
 - Python 3.13 from that store output;
 - workstation Rust probes or the exact rustup pin on legacy profiles;
-- each platform-specific managed link resolves to its repository source;
-- `${CODEX_HOME:-$HOME/.codex}/config.toml` is a regular local file.
+- every link for the installed role resolves to its repository source
+- no pending changes to managed settings, templates or required directories
+- a regular local Codex configuration when selected
+- requested shell handoff and agent permission options
 
 It does not trust the ambient `PATH`, a profile element name, a global Rust
 default, or file-content equivalence for managed links.

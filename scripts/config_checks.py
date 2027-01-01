@@ -24,9 +24,11 @@ OPENCODE_V1_KEYS = {
 def check_kind(path):
     if path == "config/starship.toml":
         return "starship"
-    if path == "config/bunfig.toml":
+    if path == "config/bunfig.toml" or (
+        path.startswith("config/codex/") and path.endswith(".toml")
+    ):
         return "toml"
-    if path == "config/git/config":
+    if path in {"config/git/config", "config/git/config.shared"}:
         return "git"
     if path.startswith(("config/zed/", "config/vscode/")) and path.endswith(".json"):
         return "jsonc"
@@ -39,7 +41,9 @@ def check_kind(path):
             return "opencode-md"
     if path.startswith(("config/nvim/", "config/rex/")) and path.endswith(".lua"):
         return "lua"
-    if path == "config/nvim/lazy-lock.json":
+    if path == "config/nvim/lazy-lock.json" or (
+        path.startswith("config/t3/") and path.endswith(".json")
+    ):
         return "json"
     return None
 

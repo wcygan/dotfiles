@@ -22,6 +22,7 @@ def main() -> int:
                 str(root / "homes"),
                 str(tests / "test_generations.py"),
                 str(tests / "test_crash_sweep.py"),
+                str(tests / "test_local_state.py"),
                 str(tests / "test_transaction_recovery.py"),
             ]
         )

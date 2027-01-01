@@ -59,10 +59,10 @@ abbr -a gl 'git log --oneline --graph --decorate --all'
 abbr -a gb 'git branch'
 abbr -a gd 'git diff'
 abbr -a gp 'git push'
-abbr -a l 'eza -la'
+command -q eza; and abbr -a l 'eza -la'
 abbr -a gcl 'git clone'
 abbr -a gc 'git commit'
-abbr -a br 'broot'
+command -q broot; and abbr -a br 'broot'
 
 # Cargo (Rust package manager)
 if command -q cargo
@@ -98,15 +98,10 @@ end
 # User-specific aliases
 __dotfiles_prefix c clear
 alias dev 'cd ~/Development/'
-__dotfiles_prefix lg lazygit
-__dotfiles_prefix ldc lazydocker
-__dotfiles_prefix py python3
-__dotfiles_prefix p prime-agent --provider openai-codex --model openai-codex/gpt-6-luna --thinking high
-# Keep terminal sessions independent of the app's shared server feature settings.
-__dotfiles_prefix lfgc codex --no-daemon --dangerously-bypass-approvals-and-sandbox
-__dotfiles_prefix lfg claude --dangerously-skip-permissions
-__dotfiles_prefix lfgt claude --dangerously-skip-permissions --tmux --worktree
-__dotfiles_prefix lfga agy --dangerously-skip-permissions
+__maybe_alias lg lazygit
+__maybe_alias ldc lazydocker
+__maybe_alias py python3
+command -q prime-agent; and __dotfiles_prefix p prime-agent --provider openai-codex --model openai-codex/gpt-6-luna --thinking high
 alias reload 'exec fish -l'
 
 # Keep the Mac awake while a command runs (macOS only).
@@ -131,14 +126,6 @@ if command -q lsof
         command kill -9 $pids
     end
 end
-
-# Computers
-alias t 'ssh wcygan@betty -t "zellij attach main || zellij -s main"'
-__dotfiles_prefix m1 ssh wcygan@betty
-alias zt 'ssh wcygan@betty -t "zellij attach main || zellij -s main"'
-alias zd 'ssh wcygan@betty -t "zellij attach dev || zellij -s dev --layout dev"'
-__dotfiles_prefix ts tailscale status
-__dotfiles_prefix td talosctl dashboard
 
 # Git stuff
 __dotfiles_prefix gaa git add .
@@ -172,7 +159,9 @@ end
 alias map "xargs -n1"
 
 # Projects
-alias dotfiles 'zed $HOME/Development/dotfiles'
-alias n 'zed $HOME/Development/notes'
+if command -q zed
+    alias dotfiles 'zed $HOME/Development/dotfiles'
+    alias n 'zed $HOME/Development/notes'
+end
 
 functions -e __maybe_alias __dotfiles_prefix

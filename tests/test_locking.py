@@ -108,14 +108,17 @@ def test_parent_swap_cannot_bypass_an_acquired_lock(
         retained_parent.rename(path.parent)
 
 
-def test_doctor_and_verify_do_not_take_mutation_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_doctor_and_verify_do_not_take_mutation_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setattr(
         installer_module,
         "mutation_lock",
         lambda *_args, **_kwargs: pytest.fail("locked"),
     )
     monkeypatch.setattr(cli, "run_doctor", lambda: 0)
-    monkeypatch.setattr(cli, "run_verify", lambda _repo: 0)
+    monkeypatch.setattr(cli, "run_verify", lambda _repo, **kwargs: 0)
 
     assert cli.main(["doctor"]) == 0
     assert cli.main(["verify"]) == 0

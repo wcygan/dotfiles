@@ -11,7 +11,7 @@ cd dotfiles
 ```
 
 Bootstrap uses Nix Python 3.13 to run setup from this checkout. A full install
-waits for verification. Use `./bootstrap.sh plan` to preview the role and links.
+waits for verification. Use `./bootstrap.sh plan` to preview package and configuration changes.
 
 | Role | Automatic selection | Tools |
 | --- | --- | --- |
@@ -29,6 +29,7 @@ Preview with `./bootstrap.sh plan --role minimal`. Run `./bootstrap.sh install -
 to override a saved role. The other choices are `server` and `workstation`.
 A verified choice persists across SSH sessions, reinstalls and scheduled updates.
 Switching leaves the old user profile and other package managers intact.
+See [configuration by role](#configuration-by-role) for the files each role manages.
 
 Minimal uses the stable Nix input and requests one job, one core and one
 substitution at a time. On Linux the initial setup runtime and minimal builds
@@ -147,13 +148,81 @@ process and confirm no writer remains before requesting approval to move that
 directory aside. Never clear a lock by age. There is no automatic pruning.
 An atomic rename does not guarantee persistence across sudden loss of power.
 
+## Configuration by role
+
+| Role | Configuration added |
+| --- | --- |
+| `minimal` | Fish, Starship, direnv, Git, tmux and Neovim |
+| `server` | Everything in minimal, plus infrastructure shortcuts, Zellij, OpenCode, shared agent instructions and command-line agent preferences |
+| `workstation` | Everything in server, plus Zed, VS Code, Ghostty, Rex, T3 Code, npm, Bun and macOS Switchblade aliases |
+
+Switching to a smaller role leaves existing files and links in place. Future
+runs check and update only the selected role. Git uses Delta when available.
+Without it, terminal diffs and interactive staging use plain output.
+
+Use `./bootstrap.sh plan` for pending changes. A `+` marks a missing setting
+and a `~` marks a value that will change. The preview lists paths and managed
+key names and omits values. It stops on an unsafe destination, invalid input
+or pending recovery. `./bootstrap.sh link --dry-run` also lists unchanged links.
+Run the preview from the checkout that owns the active generation.
+
+### Agent permissions
+
+Every role leaves elevated agent permissions alone by default. Review the
+additional changes with `./bootstrap.sh plan --agent-permissions`. Use the same
+flag on `install` or `link` only if you want those changes. It enables
+Antigravity Turbo, adds Fish shortcuts that bypass approval prompts and
+sets unrestricted permissions in a **new** Codex configuration. On a
+workstation it also sets T3 Code's default runtime mode to full access.
+
+Existing local Codex files are preserved. The flag applies to one setup
+command. Omitting it later leaves choices already written to disk in place.
+Use `./bootstrap.sh verify --agent-permissions` to check the opt-in settings
+and shortcuts. Setup never enforces the contents of an existing Codex file.
+
+### Writable configuration and upgrades
+
+Before upgrading an older installation, close applications that write their
+settings and run `./bootstrap.sh plan` in the original checkout. After reviewing
+the changes, use `./bootstrap.sh link` to migrate configuration alone or
+`./bootstrap.sh install` to include packages. Then run `./bootstrap.sh verify`
+and repeat the preview. A clean configuration has zero files to write.
+
+- **Git** now reads a local `~/.config/git/config`. Setup prepends missing
+  includes for [shared defaults](config/git/config.shared) and the local
+  identity in `config.local`. Existing settings and includes keep their order.
+  `git config --global` can update the local file without editing this checkout.
+  Use `./bootstrap.sh git-user` for your identity after migration.
+- **Fish** links the selected startup scripts, functions and completions
+  individually. Universal variables and newly saved functions belong to the
+  local machine. Fish looks for vendor completions in the active Nix profile.
+- **Neovim** links `init.lua` and `lua/`. Setup seeds `lazy-lock.json` only
+  when missing. Plugin updates change the local copy.
+- **Zed and VS Code** get local settings and keymaps. Setup refreshes a file
+  only if it still matches the last copy installed by setup. A pre-existing
+  local file or an edit in the application stays local. The file hashes live
+  under `${XDG_STATE_HOME:-~/.local/state}/dotfiles/editor-templates.json`.
+
+Setup replaces only recognized old directory links. It backs them up and
+copies the old Git identity, Fish variables and Zed prompts, conversations
+and themes into the corresponding local directories. Private files in the
+old checkout are left intact for recovery. They are never imported into a
+fresh home. If an app changes that data while setup detaches a link, setup
+stops and records the recovery steps. Check the backup links for any other
+files you kept there.
+If setup reports a conflict, inspect `./bootstrap.sh recover` before retrying.
+Uninstall removes managed links and keeps local files.
+
 ## Install Flow
 
 Setup takes the per-user lock and inspects any interrupted operation. It
 builds a candidate with the locked inputs, checks its tools, switches a private
 profile, applies the managed links and verifies the result. A matching role,
 checkout, system, input fingerprint and store path let it skip the build.
-Configuration stays linked to this checkout.
+Portable files stay linked to this checkout. Applications keep writable state
+in local files. Preview optional startup changes with
+`./bootstrap.sh plan --shell-handoff`. If you previously enabled nightly
+updates, the preview also shows the scheduler refresh and probe.
 
 ```bash
 ./bootstrap.sh status
@@ -244,17 +313,17 @@ for both pushes. Audit the result here with `./bootstrap.sh agent-skills --check
 See the [integration skill](.agents/skills/agent-skills-integration/SKILL.md)
 for pin advances and for reconciling retired skills on other hosts.
 
-Other Codex state is managed narrowly:
+The server and workstation roles also manage these agent preferences.
 `config/codex/config.toml` is a portable template copied to
 `${CODEX_HOME:-~/.codex}/config.toml` only when missing, and
 `config/agents/AGENTS.md` is the authoritative global instruction file linked to
 `~/.agents/AGENTS.md`, `${CODEX_HOME:-~/.codex}/AGENTS.md`,
 `~/.claude/CLAUDE.md` (the only user-level file Claude Code reads),
 `~/.gemini/AGENTS.md` (read globally by Antigravity App, CLI, IDE extensions,
-and remote agents), and `~/.pi/agent/AGENTS.md` (read globally by Pi).
-`bootstrap.sh link` also ensures Antigravity's Turbo permission preset keys in
-`~/.gemini/config/config.json` while preserving machine-local state (plugins,
-sidecars, remote control hostname, and permission grants).
+and remote agents), `~/.pi/agent/AGENTS.md` (Pi) and `~/.config/opencode/AGENTS.md`.
+Setup registers `~/.agents/skills` with Antigravity. The [agent permissions
+option](#agent-permissions) separately manages Turbo settings and preserves
+existing plugins, sidecars, the remote control hostname and permission grants.
 It also sets two minimums in `~/.claude/settings.json` and keeps everything else
 there: `cleanupPeriodDays` is at least 365, because Claude Code otherwise deletes
 terminal transcripts after 30 days, and `skillListingBudgetFraction` is at least
@@ -266,12 +335,12 @@ remain machine-local outputs rather than repository content. Codex may write
 machine-specific `[projects]` trust entries into the local config; keep those
 out of the tracked template.
 
-Each `./bootstrap.sh install` or `./bootstrap.sh link` recursively merges
+On workstations, `./bootstrap.sh install` and `./bootstrap.sh link` recursively merge
 portable T3 Code preferences into `${T3CODE_HOME:-~/.t3}/userdata/`:
 
 - [T3 Code settings](config/t3/settings.json) into
-  `${T3CODE_HOME:-~/.t3}/userdata/settings.json` (including **Full access** for
-  new threads, auto-pull, fast worktree checkout, idle compaction, review
+  `${T3CODE_HOME:-~/.t3}/userdata/settings.json` (auto-pull, fast worktree checkout,
+  idle compaction, review
   guides, model defaults and favorites, disabled MCP servers, and
   worktree/browser/log storage cleanup). `defaultThreadEnvMode` and
   `worktreeSubmodules` stay unset globally so per-repository `t3.json` defaults
@@ -288,7 +357,7 @@ portable T3 Code preferences into `${T3CODE_HOME:-~/.t3}/userdata/`:
 Pi credentials, sessions, models, and global catalogs remain machine-local
 state.
 
-On macOS, `./bootstrap.sh install` and `./bootstrap.sh link` also ensure
+On macOS workstations, `./bootstrap.sh install` and `./bootstrap.sh link` also ensure
 Switchblade aliases `g` and `gh` for Ghostty in
 `~/.config/switchblade/overrides.tsv` while preserving all other Switchblade
 settings and overrides. (Multi-alias rows require Switchblade `0.1.26` or newer;
@@ -297,7 +366,7 @@ does not overwrite the file from memory.)
 
 ### npm Global Tools
 
-The installer configures npm's user prefix and a one-day dependency release
+The workstation role configures npm's user prefix and a one-day dependency release
 cooldown in `~/.npmrc`:
 
 ```ini
@@ -408,7 +477,7 @@ is part of this migration.
 
 ### Dependency Install Cooldowns
 
-The repo's docs site uses npm (`docs/package-lock.json`). The installer manages
+The repo's docs site uses npm (`docs/package-lock.json`). The workstation role manages
 dependency release-age settings for npm and Bun:
 
 - npm: manages `min-release-age=1` in `~/.npmrc`. npm does not currently expose
@@ -497,10 +566,11 @@ to bypass the cache. Setup uses a separate Python runtime.
 `PASS` or `WARN` without treating not-yet-installed state as an acceptance
 failure. `verify` is strict and read-only. It requires an active generation or legacy profile
 element sourced from this exact checkout, required binaries in that element's
-store output, Python 3.13, every managed link at its platform-specific
-destination, and a regular machine-local Codex `config.toml`. A full `install`
-always ends with strict verification and fails when a required operation was
-failed or skipped.
+store output, Python 3.13, and the links, local files, directories and managed
+settings for the installed role. It reports missing or changed managed keys
+using the same comparison as setup. Include `--shell-handoff` to check
+startup files. A full install verifies the selected options and fails if a
+required operation failed or was skipped.
 
 Mutating commands share a fail-fast per-user lock under the XDG cache home, so
 two setup processes cannot race. Link setup preflights its complete inventory,

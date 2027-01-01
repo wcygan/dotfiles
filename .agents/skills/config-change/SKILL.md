@@ -6,7 +6,7 @@ description: "Route dotfiles configuration changes to the right project-local sk
 # Which program owns the behavior?
 
 Trace the request from the action the user takes to the file that controls
-it. For example, `git brief` belongs in [Git aliases](../../../config/git/config).
+it. For example, `git brief` belongs in [Git aliases](../../../config/git/config.shared).
 A shortcut that expands when typing in Fish belongs in the Fish guide.
 For a split pane, identify which application handles the keystroke.
 

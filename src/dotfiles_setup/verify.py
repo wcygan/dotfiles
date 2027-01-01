@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from dotfiles_setup.destinations import DestinationState, classify
-from dotfiles_setup.links import managed_links
+from dotfiles_setup.errors import LinkError, ShellHandoffError
+from dotfiles_setup.links import plan_configuration
 from dotfiles_setup.nix_profile import (
     NixProfileError,
     ProfileElement,
@@ -18,6 +19,7 @@ from dotfiles_setup.nix_profile import (
 )
 from dotfiles_setup.paths import UserPathContext
 from dotfiles_setup.rustup import RustupError, load_rust_toolchain, resolve_rust_analyzer
+from dotfiles_setup.shell_handoff import plan_shell_handoff
 
 ProfileLoader = Callable[[], tuple[ProfileElement, ...]]
 CommandRunner = Callable[..., subprocess.CompletedProcess[str]]
@@ -254,6 +256,8 @@ def verify_installation(
     *,
     environ: Mapping[str, str] | None = None,
     system: str | None = None,
+    agent_permissions: bool = False,
+    shell_handoff: bool = False,
     profile_loader: ProfileLoader | None = None,
     required_binaries: Iterable[str] = REQUIRED_PROFILE_BINARIES,
     command_runner: CommandRunner = subprocess.run,
@@ -266,9 +270,11 @@ def verify_installation(
     from dotfiles_setup.generations import Generations, check_tools, required_tools
 
     generations = Generations(repo_root, values)
+    role = "workstation"  # Legacy profiles predate role selection.
     try:
         if profile_loader is None and generations.active():
             element = generations.element()
+            role = element.name
             check_tools(element.store_paths[0], element.name)
             profile_results = _profile_results(
                 repo_root, (element,), required_tools(element.name), command_runner, values
@@ -319,16 +325,53 @@ def verify_installation(
             "cannot verify pinned rust-analyzer because the user profile could not be inspected",
         )
 
-    link_results = [
-        _link_result(link.source, link.destination)
-        for link in managed_links(
-            repo_root,
-            home=context.home,
-            config_home=context.config_home,
-            codex_home=context.codex_home,
-            system=context.platform,
+    configuration: list[VerificationResult] = []
+    try:
+        plan = plan_configuration(
+            repo_root, context, role=role, agent_permissions=agent_permissions
         )
-    ]
+    except LinkError as error:
+        configuration.append(VerificationResult("configuration", False, str(error)))
+    else:
+        for link in plan.inventory:
+            if any(old.destination in link.destination.parents for old in plan.migrations):
+                continue
+            configuration.append(_link_result(link.source, link.destination))
+        for old in plan.migrations:
+            configuration.append(VerificationResult(
+                f"migration:{old.destination}", False,
+                f"{old.destination} needs a local directory. Run ./bootstrap.sh link",
+            ))
+        if role != "minimal" or agent_permissions:
+            configuration.append(_codex_config_result(context.codex_home))
+        for file in plan.files:
+            if file.mutation.source != "codex-template":
+                configuration.append(VerificationResult(
+                    file.mutation.source, False, f"Pending change: {file.description}",
+                ))
+        for directory in plan.directories:
+            configuration.append(VerificationResult(
+                f"directory:{directory}", False, f"Missing local directory: {directory}",
+            ))
+        if not plan.files and not plan.directories and not plan.migrations:
+            configuration.append(VerificationResult(
+                "configuration", True, f"Managed settings match the {role} role",
+            ))
+
+    if shell_handoff:
+        try:
+            pending = plan_shell_handoff(context.home, values.get("SHELL", ""))
+            for file in pending:
+                configuration.append(VerificationResult(
+                    "shell-handoff", False, f"Pending shell handoff in {file.visible_destination}",
+                ))
+            if not pending:
+                configuration.append(VerificationResult(
+                    "shell-handoff", True, "Shell startup files are current",
+                ))
+        except (OSError, ShellHandoffError, UnicodeError) as error:
+            configuration.append(VerificationResult("shell-handoff", False, str(error)))
+
     from dotfiles_setup.nightly_health import check_scheduler
 
     nightly_results = []
@@ -345,8 +388,7 @@ def verify_installation(
         *profile_results,
         *nightly_results,
         rust_result,
-        *link_results,
-        _codex_config_result(context.codex_home),
+        *configuration,
     ]
 
 
@@ -355,6 +397,8 @@ def run_verify(
     *,
     environ: Mapping[str, str] | None = None,
     system: str | None = None,
+    agent_permissions: bool = False,
+    shell_handoff: bool = False,
     results: Iterable[VerificationResult] | None = None,
     output: Output = print,
 ) -> int:
@@ -363,7 +407,10 @@ def run_verify(
     evaluated = (
         list(results)
         if results is not None
-        else verify_installation(repo_root, environ=environ, system=system)
+        else verify_installation(
+            repo_root, environ=environ, system=system, agent_permissions=agent_permissions,
+            shell_handoff=shell_handoff,
+        )
     )
     for result in evaluated:
         marker = "PASS" if result.passed else "FAIL"

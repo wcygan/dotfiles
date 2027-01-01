@@ -719,6 +719,7 @@ class DirectoryMutation:
 
     destination: Path
     mode: int | None = None
+    must_create: bool = False
 
 Mutation = SymlinkMutation | FileMutation | DirectoryMutation
 
@@ -1210,6 +1211,16 @@ class _PlannedMutation:
     bound_parent_identities: dict[Path, tuple[int, int]] = field(default_factory=dict)
 
 
+def preview_mutations(
+    mutations: tuple[Mutation, ...], *, authority_roots: tuple[Path, ...]
+) -> tuple[MutationResult, ...]:
+    """Run the same read-only preflight as execution, including implicit parents."""
+
+    roots = _normalize_authority_roots(authority_roots)
+    plans = _plan_mutations(_expand_mutations(mutations, roots), int(time.time()), roots)
+    return tuple(MutationResult(plan.mutation, plan.record.backup) for plan in plans)
+
+
 def execute_mutations(
     mutations: tuple[Mutation, ...],
     *,
@@ -1370,6 +1381,11 @@ def _expand_mutations(
     requested: list[tuple[Mutation, bool]] = []
     for mutation in mutations:
         if isinstance(mutation, DirectoryMutation) and mutation.destination.exists():
+            if mutation.must_create or mutation.destination.is_symlink():
+                raise MutationExecutionError(
+                    f"required directory is no longer safe to create: {mutation.destination}",
+                    restored=True,
+                )
             if not mutation.destination.is_dir():
                 raise MutationExecutionError(
                     f"required directory path has another type: {mutation.destination}",

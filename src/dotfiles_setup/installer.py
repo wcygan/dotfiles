@@ -172,10 +172,15 @@ def _run_verification(
     *,
     environ: Mapping[str, str],
     output: Output,
+    agent_permissions: bool,
+    shell_handoff: bool,
 ) -> tuple[OperationResult, int]:
     started = time.monotonic()
     try:
-        exit_code = run_verify(repo_root, environ=environ, output=output)
+        exit_code = run_verify(
+            repo_root, environ=environ, output=output, agent_permissions=agent_permissions,
+            shell_handoff=shell_handoff,
+        )
     except Exception as error:  # noqa: BLE001 - verification boundary records failures
         result = OperationResult("verify", False, str(error), seconds=time.monotonic() - started)
         _report(result, output)
@@ -251,18 +256,14 @@ def _install_results(
     journal: OperationJournal,
     *,
     managed: bool,
+    agent_permissions: bool,
     shell_handoff: bool,
     environ: Mapping[str, str],
     output: Output,
 ) -> tuple[list[OperationResult], int]:
     results: list[OperationResult] = []
     context = UserPathContext.from_environment(environ)
-    from dotfiles_setup.nightly import directory, read_state
-
-    schedule_state = read_state(directory(environ) / "schedule.json")
-    schedule_requested = bool(
-        schedule_state.get("requested_enabled", schedule_state.get("enabled"))
-    )
+    from dotfiles_setup.nightly_schedule import schedule_requested
 
     def add(result: OperationResult, *, report: bool = True) -> None:
         results.append(result)
@@ -275,6 +276,8 @@ def _install_results(
             repo_root,
             environ=environ,
             output=lambda line: output(f"[links] {line}"),
+            role=journal.data.get("role", "workstation"),
+            agent_permissions=agent_permissions,
             journal=journal,
         )
 
@@ -289,7 +292,7 @@ def _install_results(
         operations.append(("shell-handoff", lambda: configure_shell_handoff(
             home=context.home, shell=environ.get("SHELL", ""), journal=journal
         )))
-    if schedule_requested:
+    if schedule_requested(environ):
         from dotfiles_setup.nightly_schedule import configure
 
         operations.append(("nightly-schedule", lambda: configure(
@@ -315,7 +318,10 @@ def _install_results(
             result = OperationResult(name, False, reason, skipped=True)
         add(result)
 
-    verification, verification_exit = _run_verification(repo_root, environ=environ, output=output)
+    verification, verification_exit = _run_verification(
+        repo_root, environ=environ, output=output, agent_permissions=agent_permissions,
+        shell_handoff=shell_handoff,
+    )
     add(verification, report=False)
     if failed == "profile" and verification_exit:
         return results, verification_exit
@@ -326,6 +332,7 @@ def run_install(
     repo_root: Path,
     *,
     role: str | None = None,
+    agent_permissions: bool = False,
     shell_handoff: bool = False,
     environ: Mapping[str, str] | None = None,
     output: Output = print,
@@ -379,6 +386,7 @@ def run_install(
                     repo_root,
                     journal,
                     managed=bool(role),
+                    agent_permissions=agent_permissions,
                     shell_handoff=shell_handoff,
                     environ=values,
                     output=output,

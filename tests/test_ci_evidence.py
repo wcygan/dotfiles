@@ -193,3 +193,15 @@ def test_runner_reuses_only_a_responsive_daemon(tmp_path, exit_code):
     )
     assert output.read_text() == ("ready=true\n" if exit_code == 0 else "")
     assert path.read_text() == (str(tmp_path) + "\n" if exit_code == 0 else "")
+
+
+@pytest.mark.parametrize(
+    "path", ["tests/interactive_git.py", "config/t3/settings.json", "config/codex/permissions.toml"]
+)
+def test_docker_evidence_includes_terminal_check_and_setup_templates(fingerprint_repo, path):
+    import ci_evidence
+
+    fingerprint_repo(path, "original")
+    before = ci_evidence.fingerprint("ubuntu")
+    fingerprint_repo(path, "changed")
+    assert ci_evidence.fingerprint("ubuntu") != before

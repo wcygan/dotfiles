@@ -66,7 +66,8 @@ def test_config_routing_distinguishes_app_content_from_link_inventory(monkeypatc
     assert classify("config/zed/settings.json", "M") == {"config"}
     assert classify("config/zed/settings.json", "D") == FULL
     assert classify("config/zed/settings.json", "T") == FULL
-    assert classify("config/git/config", "M") >= {"config", "quality", "native"}
+    for source in ("git/config", "git/config.shared", "t3/settings.json", "codex/permissions.toml"):
+        assert classify("config/" + source, "M") >= {"config", "quality", "native"}
     assert classify("config/fish/config.fish", "M") == {"shell", "ubuntu", "fedora"}
     assert classify("scripts/config_checks.py", "M") == FULL
     assert classify(".agents/skills/starship-config/scripts/test-config.sh", "M") == {

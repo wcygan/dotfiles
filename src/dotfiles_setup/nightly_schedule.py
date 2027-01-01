@@ -6,6 +6,7 @@ import json
 import os
 import plistlib
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 from dotfiles_setup.links import nightly_files
@@ -47,6 +48,8 @@ def schedule_environment(context: UserPathContext) -> dict[str, str]:
             "/usr/bin:/bin:/usr/sbin:/sbin"
         ),
     }
+    if context.t3_home != context.home / ".t3":
+        environment["T3CODE_HOME"] = str(context.t3_home)
     bundle = _profile(context) / "etc/ssl/certs/ca-bundle.crt"
     if bundle.is_file():
         environment.update(
@@ -111,15 +114,36 @@ def schedule_contents(repo: Path, context: UserPathContext, *, enabled: bool) ->
     return {files[0]: service.encode(), files[1]: timer.encode()}
 
 
-def configure(repo: Path, journal: OperationJournal, *, enabled: bool, environ=None) -> None:
-    context = UserPathContext.from_environment(environ)
-    root = context.state_directory / "nightly"
-    repo = repo.resolve()
+def schedule_requested(environ: Mapping[str, str]) -> bool:
+    """Only a previous explicit request enables scheduler reconciliation during install."""
+
+    state = read_state(directory(environ) / "schedule.json")
+    return bool(state.get("requested_enabled", state.get("enabled")))
+
+
+def schedule_mutations(
+    repo: Path, context: UserPathContext, *, enabled: bool,
+) -> tuple[FileMutation, ...]:
+    """Describe the scheduler files that configuration writes before registering the job."""
+
+    return tuple(
+        FileMutation(
+            destination=path,
+            visible_destination=path,
+            source="nightly-schedule",
+            contents=body,
+            mode=0o644,
+        )
+        for path, body in schedule_contents(repo, context, enabled=enabled).items()
+    )
+
+
+def schedule_state(repo: Path, context: UserPathContext) -> dict:
+    """Reject a foreign checkout before either previewing or changing a schedule."""
+
     if not repo.is_relative_to(context.home):
         raise ValueError("nightly checkout must be inside HOME")
-    if not (_profile(context) / "bin/python3").is_file():
-        raise ValueError("install the Nix profile before scheduling updates")
-    state = read_state(root / "schedule.json")
+    state = read_state(context.state_directory / "nightly/schedule.json")
     phase = phase_of(state)
     if phase is not SchedulerPhase.UNCONFIGURED and state.get("repository") != str(repo):
         if phase in {
@@ -128,25 +152,25 @@ def configure(repo: Path, journal: OperationJournal, *, enabled: bool, environ=N
             SchedulerPhase.UNKNOWN,
         }:
             raise ValueError("another checkout owns the nightly schedule; disable it there first")
-        state = {}
-        phase = SchedulerPhase.UNCONFIGURED
+        return {}
+    return state
+
+
+def configure(repo: Path, journal: OperationJournal, *, enabled: bool, environ=None) -> None:
+    context = UserPathContext.from_environment(environ)
+    root = context.state_directory / "nightly"
+    repo = repo.resolve()
+    state = schedule_state(repo, context)
+    if not (_profile(context) / "bin/python3").is_file():
+        raise ValueError("install the Nix profile before scheduling updates")
     state = dict(state)
     state["repository"] = str(repo)
     event = SchedulerEvent.REQUEST_ENABLE if enabled else SchedulerEvent.REQUEST_DISABLE
     state = transition_state(state, event)
     _atomic_json(root / "schedule.json", state)
-    contents = schedule_contents(repo, context, enabled=enabled)
+    mutations = schedule_mutations(repo, context, enabled=enabled)
     execute_mutations(
-        tuple(
-            FileMutation(
-                destination=path,
-                visible_destination=path,
-                source="nightly-schedule",
-                contents=body,
-                mode=0o644,
-            )
-            for path, body in contents.items()
-        ),
+        mutations,
         journal=journal,
         authority_roots=(context.home,),
     )
@@ -156,7 +180,7 @@ def configure(repo: Path, journal: OperationJournal, *, enabled: bool, environ=N
         if enabled:
             subprocess.run(["launchctl", "enable", service], check=True)
             subprocess.run(
-                ["launchctl", "bootstrap", f"gui/{os.getuid()}", str(next(iter(contents)))],
+                ["launchctl", "bootstrap", f"gui/{os.getuid()}", str(mutations[0].destination)],
                 check=True,
             )
         else:

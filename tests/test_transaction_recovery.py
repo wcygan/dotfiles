@@ -253,8 +253,11 @@ def test_interrupted_link_command_recovers_links_and_local_settings(tmp_path: Pa
     journal = OperationJournal("link", Path.cwd(), environ=values)
     journal.transition("applying")
 
-    link_config(Path.cwd(), environ=values, system=os.uname().sysname, journal=journal)
-    assert (home / ".config" / "git").is_symlink()
+    link_config(
+        Path.cwd(), environ=values, system=os.uname().sysname, journal=journal,
+        agent_permissions=True,
+    )
+    assert (home / ".config/git/config.shared").is_symlink()
     assert (home / ".npmrc").is_file()
     assert json.loads(t3.read_text())["defaultRuntimeMode"] == "full-access"
     assert (home / ".codex" / "config.toml").is_file()
@@ -283,7 +286,7 @@ def test_interrupted_link_command_recovers_a_missing_external_config_root(
 
     link_config(Path.cwd(), environ=values, system=os.uname().sysname, journal=journal)
     assert config_home.is_dir()
-    assert (config_home / "git").is_symlink()
+    assert (config_home / "git/config.shared").is_symlink()
 
     assert run_recovery(environ=values, apply=True, yes=True, output=lambda _: None) == 0
     assert not config_home.exists()
@@ -1377,7 +1380,10 @@ def test_recovery_restores_t3_configs_under_custom_t3code_home(tmp_path: Path) -
     journal = OperationJournal("link", Path.cwd(), environ=values)
     journal.transition("applying")
 
-    link_config(Path.cwd(), environ=values, system=os.uname().sysname, journal=journal)
+    link_config(
+        Path.cwd(), environ=values, system=os.uname().sysname, journal=journal,
+        agent_permissions=True,
+    )
     assert '"full-access"' in settings.read_text()
     assert '"full"' in client_settings.read_text()
 

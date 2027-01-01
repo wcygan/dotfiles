@@ -156,7 +156,7 @@ Interpret failures from the earliest violated boundary:
 2. Nix availability and exact profile origin;
 3. profile store-output binaries and Python version;
 4. pinned Rust toolchain resolution;
-5. managed links and local Codex config.
+5. role-specific links, local files, directories and managed setting keys.
 
 Do not repair strict verification by consulting ambient `PATH`, renaming a
 profile element, changing the global rustup default, or comparing copied config
@@ -164,7 +164,13 @@ contents.
 
 ## Links, Configuration, and Cleanup
 
-Preview before applying:
+Run `./bootstrap.sh plan` from the owning checkout. Use `--role minimal`,
+`--role server` or `--role workstation` to preview a switch. A plus marks
+an addition and a tilde marks a change. Check the reported backups before
+approval. Passing `--agent-permissions` includes elevated defaults in this
+preview. Apply that option only on an explicit request for elevated access.
+Use `--shell-handoff` to include startup changes. The same options are
+available for strict verification after installation.
 
 ```bash
 ./bootstrap.sh link --dry-run

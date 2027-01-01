@@ -8,6 +8,7 @@ and Nix profile are untouched.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import platform
 import shutil
@@ -52,6 +53,7 @@ def isolated_environment(root: Path, *, reuse_rustup: bool) -> dict[str, str]:
         XDG_CACHE_HOME=str(home / ".cache"),
         XDG_STATE_HOME=str(home / ".local/state"),
         CODEX_HOME=str(home / ".codex"),
+        T3CODE_HOME=str(home / ".t3"),
     )
     if not reuse_rustup:
         environment["RUSTUP_HOME"] = str(home / ".rustup")
@@ -63,6 +65,37 @@ def isolated_environment(root: Path, *, reuse_rustup: bool) -> dict[str, str]:
 def run(command: Sequence[str], *, environment: dict[str, str]) -> None:
     print("+", " ".join(command), flush=True)
     subprocess.run(command, cwd=REPO_ROOT, env=environment, check=True)
+
+
+def check_settings_drift(environment: dict[str, str]) -> None:
+    """A previously green workstation must expose drift before another install."""
+
+    path = Path(environment["T3CODE_HOME"]) / "userdata/settings.json"
+    expected = json.loads(path.read_bytes())
+    if "defaultRuntimeMode" in expected:
+        raise RuntimeError("An ordinary workstation install changed agent permissions")
+    expected["defaultRuntimeMode"] = "approval-required"
+    expected["storageCleanup"]["local"] = True
+    changed = json.loads(json.dumps(expected))
+    del changed["storageCleanup"]["worktreeKeepWhen"]
+    path.write_text(json.dumps(changed))
+    for command, code in (("plan", 0), ("verify", 1)):
+        result = subprocess.run(
+            ["./bootstrap.sh", command],
+            cwd=REPO_ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != code or "+ storageCleanup.worktreeKeepWhen" not in result.stdout:
+            raise RuntimeError(f"{command} did not report the missing T3 setting")
+        if "defaultRuntimeMode" in result.stdout or json.loads(path.read_bytes()) != changed:
+            raise RuntimeError(f"{command} exposed or changed local settings")
+    run(["./bootstrap.sh", "install"], environment=environment)
+    if json.loads(path.read_bytes()) != expected:
+        raise RuntimeError("Install did not repair exactly the missing T3 setting")
+    print("T3 settings drift detected and repaired without changing local choices", flush=True)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -86,9 +119,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         run(["./bootstrap.sh", "install"], environment=environment)
         if current.readlink() != initial:
             raise RuntimeError("Unchanged install switched generations")
+        run(
+            [str(current / "bin/python3"), "tests/interactive_git.py", "--with-delta"],
+            environment=environment,
+        )
+        check_settings_drift(environment)
         for role in ("minimal", "server"):
             run(["./bootstrap.sh", "install", "--role", role], environment=environment)
             selected = current.readlink()
+            if role == "minimal":
+                run(
+                    [str(current / "bin/python3"), "tests/interactive_git.py"],
+                    environment=environment,
+                )
             if selected == initial or not current.resolve().name.endswith(f"-dotfiles-{role}"):
                 raise RuntimeError(f"Failed to switch to {role}")
             run(["./bootstrap.sh", "install"], environment=environment)

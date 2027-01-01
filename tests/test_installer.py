@@ -575,7 +575,8 @@ def test_install_cli_forwards_optional_shell_handoff(
     monkeypatch.setattr(cli, "run_install", install)
 
     assert cli.main(["install", "--shell-handoff"]) == 0
-    assert captured == {"repo_root": cli.REPO_ROOT, "role": "auto", "shell_handoff": True}
+    assert captured == {"repo_root": cli.REPO_ROOT, "role": "auto", "shell_handoff": True,
+                        "agent_permissions": False}
 
 
 def test_profile_failure_records_skipped_remembered_schedule(
@@ -702,7 +703,7 @@ def test_later_step_failure_keeps_applied_links_and_allows_retry(
 
     assert "[PASS] links: complete" in output
     assert "[FAIL] rustup: network unreachable" in output
-    fish = home / ".config" / "fish"
+    fish = home / ".config/fish/config.fish"
     assert fish.is_symlink()
     manifest = read_manifest(state_directory(values) / "current.json")
     assert manifest["state"] == "failed"

@@ -11,9 +11,18 @@
 !config
 !config/**
 
+# Older directory links can leave private application data in the checkout.
+config/**/*.local
+config/fish/fish_variables
+config/zed/conversations
+config/zed/prompts
+config/zed/themes
+config/zed/extensions/blood/target
+
 # The tests stage also runs the repository's own checks.
 !.agents
 !.agents/**
+!.claude/skills
 !.dockerignore
 !.envrc
 !.github

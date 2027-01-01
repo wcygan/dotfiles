@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from dotfiles_setup.errors import CleanupError
-from dotfiles_setup.links import Link, managed_links
+from dotfiles_setup.links import Link, legacy_directory_links, legacy_editor_links, managed_links
 from dotfiles_setup.manifest import OperationJournal
 from dotfiles_setup.mutations import (
     MutationExecutionError,
@@ -52,9 +52,18 @@ def cleanup_links(
         config_home=context.config_home,
         codex_home=context.codex_home,
         system=context.platform,
+        agent_permissions=True,
+    )
+    # A legacy directory link owns its whole subtree. Never inspect or remove
+    # individual files through it, including when it points at another checkout.
+    legacy = tuple(
+        link for link in legacy_directory_links(repo_root, context.config_home)
+        if link.destination.is_symlink()
     )
     actions: list[Link] = []
-    for link in inventory:
+    for link in (*legacy, *legacy_editor_links(repo_root, context), *inventory):
+        if any(parent.destination in link.destination.parents for parent in legacy):
+            continue
         if _is_managed(link):
             actions.append(link)
         elif link.destination.is_symlink():

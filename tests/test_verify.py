@@ -53,21 +53,10 @@ def profile_element(
 
 
 def link_inventory(home: Path, system: str) -> None:
-    config_home = home / ".config"
-    codex_home = home / ".codex"
-    from dotfiles_setup.links import managed_links
+    from dotfiles_setup.links import link_config
 
-    for link in managed_links(
-        REPO_ROOT,
-        home=home,
-        config_home=config_home,
-        codex_home=codex_home,
-        system=system,
-    ):
-        link.destination.parent.mkdir(parents=True, exist_ok=True)
-        link.destination.symlink_to(link.source, target_is_directory=link.source.is_dir())
-    codex_home.mkdir(parents=True, exist_ok=True)
-    (codex_home / "config.toml").write_text("model = 'local'\n")
+    link_config(REPO_ROOT, environ={"HOME": str(home)}, system=system, output=lambda _: None)
+    (home / ".codex/config.toml").write_text("model = 'local'\n")
 
 
 def test_dev_shell_path_does_not_replace_missing_profile(
@@ -320,7 +309,16 @@ def test_correct_platform_inventory_and_local_codex_config_pass(
     vscode_fragment = (
         "Library/Application Support/Code/User" if system == "Darwin" else ".config/Code/User"
     )
-    assert any(vscode_fragment in result.message for result in results)
+    settings = home / vscode_fragment / "settings.json"
+    assert settings.is_file() and not settings.is_symlink()
+    settings.unlink()
+    incomplete = verify_installation(
+        REPO_ROOT, environ={"HOME": str(home)}, system=system,
+        profile_loader=lambda: (element,), required_binaries=("python3",),
+    )
+    assert any(
+        not result.passed and vscode_fragment in result.message for result in incomplete
+    )
 
 
 def test_default_profile_loader_uses_the_selected_environment(
@@ -421,9 +419,12 @@ def test_strict_verify_passes_only_when_all_postconditions_pass() -> None:
     assert run_verify(REPO_ROOT, results=[result], output=lambda _: None) == 0
 
 
-def test_verify_cli_uses_strict_verifier(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_verify_cli_uses_strict_verifier(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     calls: list[Path] = []
-    monkeypatch.setattr(cli, "run_verify", lambda root: calls.append(root) or 7)
+    monkeypatch.setattr(cli, "run_verify", lambda root, **kwargs: calls.append(root) or 7)
 
     assert cli.main(["verify"]) == 7
     assert calls == [cli.REPO_ROOT]

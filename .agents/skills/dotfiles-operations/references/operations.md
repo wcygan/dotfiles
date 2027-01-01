@@ -307,7 +307,7 @@ through an intentional dependency/runtime update and verify with
 | Nix package or system declaration | `make test-pre`; `make test-eval`; profile/verify when installed |
 | Cross-platform bootstrap | prior gates plus `make test-linux` (quick Linux evidence from macOS) or `make test-docker`; relevant macOS evidence |
 | Docker or CI policy | focused policy tests; YAML parse; `make test-linux` or `make test-docker` |
-| Documentation | `make docs-build` |
+| Documentation | `make docs-audit`; `make docs-build` |
 | Broad setup/recovery change | all non-Docker gates, Docker matrix, explicit recovery tests, live read-only verify |
 
 `make test-eval` evaluates all declared systems but does not build them. Docker
@@ -368,10 +368,14 @@ commit repository files.
 
 ### Documentation deployment
 
-`.github/workflows/deploy-docs.yml` alone builds the Docusaurus site, through
-`make docs-build`, on pull requests that touch documentation inputs. Pages upload
-and deployment occur only on a push to `main`, with write permissions scoped
-to the deploy job.
+`ci.yml` runs `make docs-audit` on each pull request and push, even when
+other checks reuse a receipt. The audit queries npm for current advisories
+against the lockfile. Only historical replays with `shadow_head` skip it.
+
+Pull requests that touch documentation inputs also run `make docs-build`
+in `ci.yml`. The separate `deploy-docs.yml` workflow builds the site on
+relevant pushes to `main` and on manual runs. Only pushes to `main` can
+upload and deploy Pages, with write permissions scoped to the deploy job.
 
 ## Operational Handoff
 

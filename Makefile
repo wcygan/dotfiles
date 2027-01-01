@@ -10,7 +10,7 @@ UV_RUN := $(NIX_DEV) uv run --locked
 	help install profile install-packages agent-skills agent-skills-check link link-dry git-user rustup setup-rustup-components \
 	setup-shell-handoff shell-handoff uninstall uninstall-dry verify doctor \
 	test test-pre test-local test-shell test-docker test-linux docker-test docker-fedora docker-ubuntu test-macos test-macos-vm \
-	test-syntax test-eval docs-build latest update clean docs quickstart
+	test-syntax test-eval docs-audit docs-build latest update clean docs quickstart
 
 help:
 	@echo "Nix Dotfiles Management"
@@ -43,6 +43,7 @@ help:
 	@echo "  make test-docker             - Install twice, doctor, verify on Ubuntu and Fedora"
 	@echo "  make test-macos              - Exercise both roles and rollback in an isolated HOME"
 	@echo "  make test-macos-vm           - Run install twice in an ephemeral Tart macOS VM"
+	@echo "  make docs-audit              - Check the docs lockfile against current npm advisories"
 	@echo "  make docs-build              - Install and build documentation reproducibly"
 	@echo "  make docs                    - Serve the documentation site locally"
 
@@ -148,6 +149,11 @@ clean:
 
 docs:
 	@npm --prefix docs start
+
+# An offline npm audit can report zero findings without querying the registry.
+docs-audit:
+	@npm --prefix docs audit --offline=false --package-lock-only --ignore-scripts --audit-level=low \
+		--include=dev --include=optional --include=peer
 
 docs-build:
 	@npm --prefix docs ci

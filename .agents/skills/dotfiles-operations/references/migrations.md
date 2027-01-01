@@ -4,6 +4,13 @@ Read this reference before changing compatibility guarantees, restoring retired
 behavior, or replacing a setup boundary. Add an entry when a breaking change is
 intentional, alongside focused migration tests.
 
+## Documentation builds require Node.js 22.13 or newer
+
+The patched HTML minifier requires Node.js 22.13 or newer. Use Node.js 24
+to match CI. Run `make docs-build` from the repository root to reinstall
+the locked dependencies and test both compatibility packages before building
+the site. This change only affects documentation builds.
+
 ## Role-specific configuration and writable application state
 
 This supersedes the Git and Neovim directory layout from 2026-11-09.

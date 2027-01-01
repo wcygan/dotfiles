@@ -3,9 +3,13 @@
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "docusaurus": "docusaurus",
     "start": "docusaurus start",
+    "prebuild": "node --test compat/compat.test.mjs",
     "build": "docusaurus build",
     "swizzle": "docusaurus swizzle",
     "deploy": "docusaurus deploy",
@@ -21,6 +25,8 @@
   "dependencies": {
     "@docusaurus/core": "^3.10.2",
     "@docusaurus/preset-classic": "^3.10.2",
+    "domutils": "file:./compat/domutils",
+    "html-minifier-terser": "file:./compat/html-minifier",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -34,9 +40,12 @@
     "tinypool": "^2.2.0",
     "serialize-javascript": "^7.1.4",
     "uuid": "^11.1.1",
-    "css-what@^6": "^8.1.0",
+    "css-what": "^8.1.0",
     "sockjs": {
       "websocket-driver": "^0.8.3"
-    }
+    },
+    "domutils@<4": "$domutils",
+    "html-minifier-terser": "$html-minifier-terser",
+    "parse5": "^8.1.1"
   }
 }

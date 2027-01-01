@@ -22,15 +22,15 @@ images are retained deliberately; they are not run-owned.
 
 ## Verify Cleanup
 
-Run these after every journey:
+Run the checks for the journey you used. For Docker, compare the test image
+tags and IDs before and after the build.
 
 ```sh
 find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'dotfiles-macos-e2e-*' | grep . || echo "no host temp trees"
 find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'dotfiles-recovery-journey-*' | grep . || echo "no journey temp trees"
 tart list | grep dotfiles-e2e || echo "no Tart e2e VMs"
 find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'dotfiles-e2e-*-tart.log' | grep . || echo "no Tart e2e logs"
-docker ps -a --format '{{.Image}}' | grep nixdotfiles || echo "no containers"
-docker images --format '{{.Repository}}:{{.Tag}}' | grep nixdotfiles || echo "no test images"
+docker image ls --filter 'reference=nixdotfiles:test-*' --format '{{.Repository}}:{{.Tag}} {{.ID}}'
 ```
 
 Both scripts create their files with Python's `tempfile`, which uses `$TMPDIR`
@@ -43,9 +43,9 @@ Interpretation:
 - Host tree absent: pass.
 - Tart e2e VM absent: pass. The persistent `tahoe-base` and any pre-existing
   `tahoe-base-e2e-test` are not this run's artifacts.
-- Docker containers absent: pass.
-- Docker images absent: pass for the default cleanup. Present only with
-  `--keep`; say so in the handoff.
+- The Docker matrix runs its checks during the build and starts no separate
+  container. Both image queries must succeed. The default build leaves the
+  list unchanged. Report any image loaded with `--keep`.
 - `git status --short`: only unrelated user work.
 
 ## What Never to Delete
@@ -67,7 +67,8 @@ The macOS scripts clean in `finally`, including after a failed install or smoke 
 Still verify:
 
 - If a Tart VM remains, run `tart delete <vm>` and rerun the journey.
-- If a `--keep` Docker image remains, run `docker image rm -f <tag>`.
+- Keep images requested with `--keep`. Never remove a pre-existing tag as
+  part of cleanup.
 - If a host temp tree remains, remove the printed path.
 - Keep the failed run's log. The cleanup proof and the failure evidence are
   separate; do not delete the log to make the cleanup check pass.

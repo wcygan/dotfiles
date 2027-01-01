@@ -294,8 +294,12 @@ def test_ci_uses_canonical_commands_reports_and_strict_summary() -> None:
     for command in ("make test-pre", "make test-syntax", "make test-eval", "make test-docker"):
         assert command in ci
     assert "--junitxml=reports/pytest.xml" in ci
-    assert "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" in ci
-    assert "if: always()" in ci
+    assert any(
+        "uses: actions/upload-artifact@" in step
+        and "if: always()" in step
+        and "path: reports/pytest.xml" in step
+        for step in ci.split("\n      - ")
+    ), "CI must upload the pytest report even when tests fail"
     for step in ("doctor", "install", "install", "verify"):
         assert f"          ./bootstrap.sh {step}\n" in ci
     # The summary requires every job, so a job cannot be added and forgotten.

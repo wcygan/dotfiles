@@ -133,16 +133,10 @@ Success:
 - fish loads `nix-try`, `__direnv_export_eval`, and `NIX_CONFIG`
 - strict verify passes in its `RUN` step
 
-Cleanup checks:
-
-```sh
-docker images --format '{{.Repository}}:{{.Tag}}' | grep nixdotfiles || echo "no test images"
-```
-
-The default loads no image and runs no container. `--keep` loads the tagged
-image so you can debug inside it. Docker reuses unchanged stages; a cold build
-cache or a changed `flake.nix`, `flake.lock`, or `rust-toolchain.toml` is much
-slower (see `tests/DOCKER-TEST-GUIDE.md`).
+Compare [test images before and after the build](cleanup.md#verify-cleanup).
+Only `--keep` loads an image for debugging. Docker reuses unchanged stages.
+A cold build cache or a changed `flake.nix`, `flake.lock`, or
+`rust-toolchain.toml` makes builds slower (see `tests/DOCKER-TEST-GUIDE.md`).
 
 ## 5. Installed host audit
 
@@ -197,8 +191,7 @@ It uses disposable homes and simulated Nix outputs. Expect exit zero and
 | Tart exit code | 0 |
 | `dotfiles-e2e-*` VMs | absent |
 | Docker exit code | 0 |
-| `nixdotfiles` containers | absent |
-| Docker images | absent by default; present only with `--keep` |
+| Docker test images | unchanged by default, loaded only with `--keep` |
 | host audit exit codes | 0 for doctor, verify, recover, and the link preview |
 | host link preview | every link `Already linked` |
 | recovery journey exit code | 0, `recovery journey passed` |

@@ -14,6 +14,14 @@ updates:
     directory: /docs
     schedule:
       interval: weekly
+    groups:
+      # React DOM requires a matching React version. Dependabot handles
+      # version updates and security updates in separate pull requests.
+      react:
+        patterns: ["react", "react-dom"]
+      react-security:
+        applies-to: security-updates
+        patterns: ["react", "react-dom"]
 
   - package-ecosystem: uv
     directory: /

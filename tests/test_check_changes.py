@@ -81,7 +81,12 @@ def test_opencode_edits_run_config_and_policy_but_inventory_changes_run_all(monk
     from check_changes import classify
 
     for root in ("config/opencode", ".opencode"):
-        for name in ("opencode.jsonc", "commands/swarm.md", "agents/worker.md"):
+        for name in (
+            "opencode.jsonc",
+            "presets/muse-glimmer.json",
+            "commands/swarm.md",
+            "agents/worker.md",
+        ):
             path = f"{root}/{name}"
             for status in ("A", "M"):
                 assert classify(path, status) == {"config", "quality"}

@@ -7,7 +7,7 @@ import platform
 import subprocess
 from pathlib import Path
 
-from config_checks import check_kind, selected_paths
+from config_checks import OPENCODE_PREFIXES, check_kind, selected_paths
 
 ROOT = Path.cwd()
 FULL = {"quality", "evaluation", "native", "ubuntu", "fedora", "docs", "config"}
@@ -44,7 +44,7 @@ def classify(path, status):
         return {"quality"}
     if status in {"M", "A"} and (
         path in {"config/opencode/opencode.jsonc", ".opencode/opencode.jsonc"}
-        or check_kind(path) == "opencode-md"
+        or (path.startswith(OPENCODE_PREFIXES) and check_kind(path) in {"opencode-md", "json"})
     ):
         return {"config", "quality"}
     if path.startswith("config/") and status == "M":

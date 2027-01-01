@@ -37,6 +37,8 @@ def check_kind(path):
             continue
         if path.endswith(".jsonc"):
             return "jsonc"
+        if re.fullmatch(r"presets/[^/]+\.json", path.removeprefix(prefix)):
+            return "json"
         if re.fullmatch(r"(?:agents|commands)/[^/]+\.md", path.removeprefix(prefix)):
             return "opencode-md"
     if path.startswith(("config/nvim/", "config/rex/")) and path.endswith(".lua"):
@@ -71,7 +73,7 @@ def validate(path):
     import tomllib
 
     kind = check_kind(str(path))
-    if kind == "opencode-md" or (kind == "jsonc" and str(path).startswith(OPENCODE_PREFIXES)):
+    if str(path).startswith(OPENCODE_PREFIXES) and kind in {"json", "jsonc", "opencode-md"}:
         text = path.read_text()
         if "/Users/" in text or "/home/" in text:
             raise ValueError(f"{path}: host-specific home directory path")

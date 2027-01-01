@@ -1,0 +1,61 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "mlx-local": {
+      "name": "MLX-VLM (Local)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "http://127.0.0.1:19854/v1" },
+      "models": {
+        "glimmer": {
+          "modelID": "Shiftedx/Muse-Glimmer-1.5-30B-QAD-INT4-Vision-MLX",
+          "name": "Muse Glimmer 1.5 30B (MLX)",
+          "body": { "reasoning_effort": "low" },
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 131072, "output": 16384 }
+        }
+      }
+    },
+    "muse-inference": {
+      "name": "Meta Muse (Local)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "http://127.0.0.1:18088/v1" },
+      "models": {
+        "glimmer_1_5": {
+          "name": "Muse Glimmer 1.5 30B (Meta Metal)",
+          "capabilities": {
+            "tools": true,
+            "input": ["text", "image"],
+            "output": ["text"],
+            "reasoning": { "supported": true, "effort": ["low", "medium", "high", "xhigh"] }
+          },
+          "settings": { "reasoningEffort": "low" },
+          "compatibility": { "maxTokensField": "max_tokens", "supportsPromptCacheKey": false },
+          "limit": { "context": 131072, "output": 16384 }
+        }
+      }
+    },
+    "splash": {
+      "name": "Splash (Local)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "http://127.0.0.1:18087/v1" },
+      "models": {
+        "glimmer": {
+          "name": "Muse Glimmer 1.5 30B (Local)",
+          "body": { "reasoning_effort": "medium" },
+          "capabilities": {
+            "tools": true,
+            "input": ["text", "image"],
+            "output": ["text"]
+          },
+          "limit": { "context": 131072, "output": 16384 },
+          "variants": [
+            { "id": "low", "body": { "reasoning_effort": "low" } },
+            { "id": "medium", "body": { "reasoning_effort": "medium" } },
+            { "id": "high", "body": { "reasoning_effort": "high" } },
+            { "id": "xhigh", "body": { "reasoning_effort": "xhigh" } }
+          ]
+        }
+      }
+    }
+  }
+}

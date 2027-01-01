@@ -147,6 +147,7 @@ def test_fingerprint_intentionally_reuses_only_passive_config_contents(
     "path",
     [
         "config/opencode/opencode.jsonc",
+        "config/opencode/presets/muse-glimmer.json",
         ".opencode/opencode.jsonc",
         "config/opencode/agents/test.md",
     ],

@@ -941,8 +941,9 @@ def test_claude_settings_are_minimums_that_preserve_other_preferences(
     assert settings.stat().st_ino == before.st_ino
 
 
+@pytest.mark.parametrize("system", ["Darwin", "Linux"])
 def test_opencode_links_preserve_machine_local_state_and_avoid_skills_shadowing(
-    tmp_path: Path,
+    tmp_path: Path, system: str
 ) -> None:
     repo = Path.cwd()
     home = tmp_path / "home"
@@ -960,8 +961,19 @@ def test_opencode_links_preserve_machine_local_state_and_avoid_skills_shadowing(
     cli_ino = cli_json.stat().st_ino
 
     values = environment(home, xdg=xdg)
-    link_config(repo, environ=values, system="Darwin", now=lambda: 789)
-    link_config(repo, environ=values, system="Darwin", now=lambda: 790)
+    link_config(repo, environ=values, system=system, now=lambda: 789)
+    local = opencode_dir / "opencode.json"
+    assert not local.exists() and not local.is_symlink()
+    assert not (opencode_dir / "presets").exists()
+
+    # A user can opt in and customize the copy between runs.
+    preset = json.loads((repo / "config/opencode/presets/muse-glimmer.json").read_text())
+    preset["providers"]["mlx-local"]["name"] = "My MLX server"
+    local.write_text(json.dumps(preset))
+    local_ino = local.stat().st_ino
+    link_config(repo, environ=values, system=system, now=lambda: 790)
+    assert local.stat().st_ino == local_ino
+    assert json.loads(local.read_text()) == preset
 
     assert opencode_dir.is_dir() and not opencode_dir.is_symlink()
     assert (opencode_dir / "opencode.jsonc").readlink() == (

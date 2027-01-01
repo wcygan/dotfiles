@@ -386,6 +386,29 @@ npm install -g @playwright/cli@latest
 playwright-cli --help
 ```
 
+### Local Muse Glimmer models in OpenCode V2
+
+The [Muse Glimmer preset](config/opencode/presets/muse-glimmer.json) adds
+MLX-VLM on port `19854`, Meta Muse on `18088` and Splash on `18087` without
+changing the default model. All three use `127.0.0.1`. Start the servers
+you need separately.
+
+After server or workstation setup, run this from the checkout in Bash or Zsh.
+
+```sh
+config="${XDG_CONFIG_HOME:-$HOME/.config}/opencode/opencode.json"
+if [ -e "$config" ] || [ -L "$config" ]; then
+  printf 'Kept %s. Merge the providers you want by hand.\n' "$config"
+else
+  (umask 077 && cp -n config/opencode/presets/muse-glimmer.json "$config")
+fi
+```
+
+OpenCode V2 reads the local `opencode.json` alongside the shared `opencode.jsonc`.
+If you already have a local file, add only the entries you want to its
+`providers` object. Future setup runs preserve your copy. Reload OpenCode V2
+and check `/models`. To disable a provider, remove its entry from the local copy.
+
 ### Zed
 
 Nix provides `zed` and `zeditor`. On macOS, launch the managed app with

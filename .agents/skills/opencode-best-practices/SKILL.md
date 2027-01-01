@@ -59,6 +59,11 @@ link only the individual portable targets:
 | `config/opencode/commands` | `~/.config/opencode/commands` | Markdown slash commands (`/swarm`, `/swarm-heavy`, `/swarm-cheap`, `/hillclimb`, `/harness-audit`, `/gap`, `/handoff`, etc.) |
 | `config/agents/AGENTS.md` | `~/.config/opencode/AGENTS.md` | Explicit OpenCode V2 global instructions instead of relying on the `~/.claude/CLAUDE.md` fallback |
 
+Keep optional local providers in [presets](../../../config/opencode/presets/).
+OpenCode V2 reads a user-owned `opencode.json` alongside the managed
+`opencode.jsonc`. Leave the local file and the presets directory unlinked.
+See [the opt-in steps](../../../README.md#local-muse-glimmer-models-in-opencode-v2).
+
 Keep dotfiles approval gates in the repository-local `.opencode/opencode.jsonc`.
 Do not link it into the global configuration.
 

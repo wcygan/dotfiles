@@ -101,6 +101,26 @@ def test_tracked_opencode_config_holds_no_host_specific_paths() -> None:
         assert "/Users/" not in config and "/home/" not in config, path
 
 
+def test_muse_glimmer_preset_only_adds_local_providers(monkeypatch) -> None:
+    monkeypatch.chdir(REPO_ROOT)
+    path = Path("config/opencode/presets/muse-glimmer.json")
+    validate(path)
+    preset = json.loads(path.read_text())
+    assert set(preset) == {"$schema", "providers"}
+    defaults = Path("config/opencode/opencode.jsonc").read_text()
+    expected = {
+        "mlx-local": (19854, "glimmer"),
+        "muse-inference": (18088, "glimmer_1_5"),
+        "splash": (18087, "glimmer"),
+    }
+    assert preset["providers"].keys() == expected.keys()
+    for name, (port, model) in expected.items():
+        assert f'"{name}"' not in defaults
+        provider = preset["providers"][name]
+        assert provider["settings"] == {"baseURL": f"http://127.0.0.1:{port}/v1"}
+        assert model in provider["models"]
+
+
 def test_opencode_agents_and_commands_follow_frontmatter_policy(monkeypatch) -> None:
     monkeypatch.chdir(REPO_ROOT)
     for root in (Path("config/opencode"), Path(".opencode")):

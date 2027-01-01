@@ -40,6 +40,10 @@ Load the appropriate reference file(s) based on what the user is asking about:
 
 ## Common Quick Answers
 
+Settings and keymaps are local copies. An authorized workstation link or
+install refreshes untouched copies. Check the preview and preserve local
+edits if a file has diverged. Confirm the application reads the intended copy.
+
 ### Open settings
 - Settings: `cmd-,` or `zed: open settings`
 - Keymap: `cmd-k cmd-s` or `zed: open keymap`

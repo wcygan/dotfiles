@@ -106,7 +106,7 @@ test-syntax:
 	@sh -n src/dotfiles_setup/embedded.sh
 	@bash -n src/dotfiles_setup/constrained-build.sh
 	@bash -n bootstrap.sh config/shell-nix.sh
-	@$(NIX_DEV) bash -c 'for file in config/embedded/init.fish config/fish/config.fish config/fish/conf.d/*.fish config/fish/functions/*.fish; do fish --no-execute "$$file" || exit; done'
+	@$(NIX_DEV) bash -c 'for file in config/embedded/init.fish config/fish/*.fish config/fish/conf.d/*.fish config/fish/functions/*.fish config/fish/completions/*.fish; do fish --no-execute "$$file" || exit; done'
 	@make --dry-run help >/dev/null
 
 test-eval:

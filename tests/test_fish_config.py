@@ -110,17 +110,18 @@ def test_all_tracked_fish_files_parse_when_fish_is_available() -> None:
 
 
 def test_linker_and_codex_templates_are_wired() -> None:
-    linker = read_repo_file("src/dotfiles_setup/links.py")
-    qmd = read_repo_file("config/fish/functions/qmd.fish")
+    from dotfiles_setup.links import managed_links
 
-    assert 'Link(config / "fish", config_home / "fish")' in linker
-    assert "_prepare_codex_template" in linker
-    assert "Preserved existing local Codex config" in linker
-    assert 'agents_source = config / "agents" / "AGENTS.md"' in linker
-    assert "Link(agents_source, shared_agents)" in linker
-    assert "Link(agents_source, codex_agents)" in linker
-    assert "Link(agents_source, claude_instructions)" in linker
-    assert "Link(agents_source, gemini_instructions)" in linker
+    qmd = read_repo_file("config/fish/functions/qmd.fish")
+    home = Path("/example")
+    links = {link.destination: link.source for link in managed_links(
+        REPO_ROOT, home=home, config_home=home / ".config", codex_home=home / ".codex",
+        system="Linux",
+    )}
+    assert links[home / ".config/fish/config.fish"] == FISH_ROOT / "config.fish"
+    assert home / ".config/fish/fish_variables" not in links
+    for path in (".agents/AGENTS.md", ".codex/AGENTS.md", ".claude/CLAUDE.md", ".gemini/AGENTS.md"):
+        assert links[home / path] == REPO_ROOT / "config/agents/AGENTS.md"
     assert (REPO_ROOT / "config/codex/config.toml").is_file()
     assert (REPO_ROOT / "config/agents/AGENTS.md").is_file()
     compatibility_agents = REPO_ROOT / "config/codex/AGENTS.md"
@@ -519,3 +520,52 @@ def test_command_prefix_preserves_arguments(tmp_path: Path) -> None:
         env=dict(os.environ, HOME=str(tmp_path)), text=True,
     )
     assert result.strip() == "switch|-c|a b||*"
+
+
+def test_vendor_completions_follow_the_active_generation_once(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    profile = state / "dotfiles/current"
+    (profile / "bin").mkdir(parents=True)
+    tool = profile / "bin/dotfiles-example"
+    tool.write_text("#!/bin/sh\nexit 0\n")
+    tool.chmod(0o755)
+    completions = profile / "share/fish/vendor_completions.d"
+    completions.mkdir(parents=True)
+    (completions / "dotfiles-example.fish").write_text(
+        "complete -c dotfiles-example -l from-generation\n"
+    )
+    result = subprocess.check_output(
+        [
+            "fish", "--no-config", "-c",
+            "set -g fish_complete_path /local /fallback; source $argv[1]; source $argv[1]; "
+            "printf '%s\\n' $fish_complete_path; complete -C 'dotfiles-example --from-'",
+            str(FISH_ROOT / "conf.d/10-nix.fish"),
+        ],
+        env=dict(os.environ, HOME=str(tmp_path), XDG_STATE_HOME=str(state),
+                 __ETC_PROFILE_NIX_SOURCED="1"),
+        text=True,
+    )
+    assert result.splitlines() == ["/local", str(completions), "/fallback", "--from-generation"]
+
+
+def test_missing_optional_tools_do_not_offer_shortcuts(tmp_path: Path) -> None:
+    fish = shutil.which("fish")
+    assert fish is not None
+    script = """
+        source $argv[1]/conf.d/40-aliases.fish
+        source $argv[1]/conf.d/60-infrastructure.fish
+        source $argv[1]/agent-permissions.fish
+        for name in p lg ldc dotfiles n ts td lfgc lfg lfgt lfga
+            functions -q $name; and echo $name
+        end
+        for name in br l kctx
+            abbr -q $name; and echo $name
+        end
+        true
+    """
+    result = subprocess.run(
+        [fish, "--no-config", "-c", script, str(FISH_ROOT)],
+        env={"HOME": str(tmp_path), "PATH": str(tmp_path)},
+        check=True, text=True, capture_output=True,
+    )
+    assert not result.stdout and not result.stderr

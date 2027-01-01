@@ -50,7 +50,7 @@ def classify(path, status):
     if path.startswith("config/") and status == "M":
         if path.startswith("config/fish/") or path == "config/shell-nix.sh":
             return {"shell", "ubuntu", "fedora"}
-        if path == "config/git/config":
+        if check_kind(path) == "git" or path.startswith(("config/t3/", "config/codex/")):
             return SETUP | {"config"}
         if check_kind(path):
             return {"config"}

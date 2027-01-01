@@ -17,6 +17,10 @@ Use `:verbose set NAME?` or `:verbose map KEYS` to see which file last
 set a value. Check the relevant buffer, mode and filetype. An LSP command
 can exist while no server is attached to the buffer.
 
+Setup links `init.lua` and `lua/` and seeds a local `lazy-lock.json`
+only when missing. Plugin changes in a running editor update the local copy.
+Keep the tracked lock unchanged unless the user authorizes an update.
+
 For an offline syntax check, run from the repository root, substituting the
 changed path in the example.
 

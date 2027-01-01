@@ -28,6 +28,13 @@ fish_add_path --path --append $HOME/.docker/bin
 
 set -g __dotfiles_hooks "$profile/share/dotfiles"
 
+# Use the active generation's completions (including Docker and kubectl).
+# Keep user completions first and avoid duplicate entries on reload.
+set -l completions "$profile/share/fish/vendor_completions.d"
+if test -d "$completions"; and not contains -- "$completions" $fish_complete_path
+  set -g fish_complete_path $fish_complete_path[1] "$completions" $fish_complete_path[2..]
+end
+
 # Set flake features at the process level (good default)
 set -gx NIX_CONFIG 'experimental-features = nix-command flakes'
 

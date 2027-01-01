@@ -12,6 +12,13 @@ from pathlib import Path
 
 from dotfiles_setup.destinations import DestinationState, classify
 from dotfiles_setup.errors import LinkError
+from dotfiles_setup.generations import ROLES
+from dotfiles_setup.local_state import (
+    LOCAL_DIRECTORIES,
+    LocalState,
+    PreparedFile,
+    prepare_local_state,
+)
 from dotfiles_setup.manifest import OperationJournal
 from dotfiles_setup.mutations import (
     DirectoryMutation,
@@ -22,6 +29,7 @@ from dotfiles_setup.mutations import (
     SymlinkMutation,
     capture_file_input,
     execute_mutations,
+    preview_mutations,
 )
 from dotfiles_setup.paths import UserPathContext
 from dotfiles_setup.scoped_file_input import (
@@ -41,27 +49,65 @@ class Link:
     destination: Path
 
 
-@dataclass(frozen=True)
-class _PreparedFile:
-    """A local-file mutation and its success message."""
+def editor_templates(context: UserPathContext) -> dict[str, Path]:
+    """Writable JSON and JSONC documents edited by the applications themselves."""
 
-    mutation: FileMutation
-    success_message: str
+    return {
+        "zed/settings.json": context.config_home / "zed/settings.json",
+        "zed/keymap.json": context.config_home / "zed/keymap.json",
+        "vscode/settings.json": context.vscode_config_home / "settings.json",
+        "vscode/keybindings.json": context.vscode_config_home / "keybindings.json",
+    }
 
 
-def vscode_config_home(home: Path, config_home: Path, system: str) -> Path:
-    """Return VS Code's user settings directory for the current platform."""
+def legacy_editor_links(repo_root: Path, context: UserPathContext) -> tuple[Link, ...]:
+    """The old VS Code file links can also appear in interrupted journals."""
 
-    context = UserPathContext(
-        home=home,
-        config_home=config_home,
-        state_home=home / ".local" / "state",
-        cache_home=home / ".cache",
-        codex_home=home / ".codex",
-        t3_home=home / ".t3",
-        platform=system,
+    return tuple(
+        Link(repo_root.resolve() / "config" / relative, destination)
+        for relative, destination in editor_templates(context).items()
+        if relative.startswith("vscode/")
     )
-    return context.vscode_config_home
+
+
+# Name only portable files. Fish also writes completions, functions and
+# universal variables here. Never discover and publish those by globbing.
+FISH_CORE = (
+    "config.fish",
+    "conf.d/00-ulimit.fish",
+    "conf.d/10-nix.fish",
+    "conf.d/20-direnv.fish",
+    "conf.d/30-starship.fish",
+    "conf.d/40-aliases.fish",
+    "conf.d/50-keybindings.fish",
+    "conf.d/fish_frozen_key_bindings.fish",
+    "conf.d/fish_frozen_theme.fish",
+    "functions/fish_user_key_bindings.fish",
+    "functions/fix-paths.fish",
+    "functions/nix-install.fish",
+    "functions/nix-try.fish",
+    "functions/which-version.fish",
+)
+FISH_INFRASTRUCTURE = (
+    "conf.d/60-infrastructure.fish",
+)
+FISH_WORKSTATION = (
+    "completions/blood.fish",
+    "completions/orbctl.fish",
+    "conf.d/05-homebrew.fish",
+    "conf.d/elan.fish",
+    "conf.d/java.fish",
+    "functions/qmd.fish",
+)
+
+
+def legacy_directory_links(repo_root: Path, config_home: Path) -> tuple[Link, ...]:
+    """Recognize earlier installs for migration, uninstall and interrupted journals."""
+
+    return tuple(
+        Link(repo_root.resolve() / "config" / name, config_home / name)
+        for name in LOCAL_DIRECTORIES
+    )
 
 
 def managed_links(
@@ -71,54 +117,70 @@ def managed_links(
     config_home: Path,
     codex_home: Path,
     system: str,
+    role: str = "workstation",
+    agent_permissions: bool = False,
 ) -> tuple[Link, ...]:
-    """Build the complete, platform-aware set of managed symlinks."""
+    """Return the links owned by this role. A smaller role never prunes others."""
 
+    if role not in ROLES:
+        raise LinkError(f"unknown configuration role: {role}")
     config = repo_root.resolve() / "config"
-    vscode_home = vscode_config_home(home, config_home, system)
-    agents_source = config / "agents" / "AGENTS.md"
-    shared_agents = home / ".agents" / "AGENTS.md"
-    codex_agents = codex_home / "AGENTS.md"
-    # Claude Code reads user-level instructions only from ~/.claude/CLAUDE.md.
-    claude_instructions = home / ".claude" / "CLAUDE.md"
-    # Antigravity reads user-level instructions from ~/.gemini/AGENTS.md.
-    gemini_instructions = home / ".gemini" / "AGENTS.md"
-    # Pi reads user-level instructions only from its agent directory.
-    pi_instructions = home / ".pi" / "agent" / "AGENTS.md"
-    # OpenCode V2 reads global instructions from ~/.config/opencode/AGENTS.md.
-    # Link individual portable entries inside ~/.config/opencode so machine-local
-    # state such as service.json and cli.json stays untouched, and leave skills
-    # unlinked so ~/.agents/skills remains the single global skill catalog.
-    opencode_config = config_home / "opencode"
-    opencode_instructions = opencode_config / "AGENTS.md"
-    agents_links = [Link(agents_source, shared_agents)]
-    if codex_agents != shared_agents:
-        agents_links.append(Link(agents_source, codex_agents))
-    agents_links.append(Link(agents_source, claude_instructions))
-    agents_links.append(Link(agents_source, gemini_instructions))
-    agents_links.append(Link(agents_source, pi_instructions))
-    agents_links.append(Link(agents_source, opencode_instructions))
-    return (
-        Link(config / "git", config_home / "git"),
+
+    def portable(relative: str) -> Link:
+        return Link(config / relative, config_home / relative)
+
+    def fish(names: tuple[str, ...]) -> tuple[Link, ...]:
+        return tuple(portable(f"fish/{name}") for name in names)
+
+    links = [
+        portable("starship.toml"),
         Link(config / "tmux" / "tmux.conf", home / ".tmux.conf"),
-        Link(config / "shell-nix.sh", config_home / "shell-nix.sh"),
-        Link(config / "fish", config_home / "fish"),
-        Link(config / "starship.toml", config_home / "starship.toml"),
-        Link(config / "direnv" / "direnv.toml", config_home / "direnv" / "direnv.toml"),
-        Link(config / "zed", config_home / "zed"),
-        Link(config / "bunfig.toml", home / ".bunfig.toml"),
-        Link(config / "bunfig.toml", config_home / ".bunfig.toml"),
-        Link(config / "ghostty", config_home / "ghostty"),
-        Link(config / "rex", config_home / "rex"),
-        Link(config / "opencode" / "opencode.jsonc", opencode_config / "opencode.jsonc"),
-        Link(config / "opencode" / "agents", opencode_config / "agents"),
-        Link(config / "opencode" / "commands", opencode_config / "commands"),
-        *agents_links,
-        Link(config / "zellij", config_home / "zellij"),
-        Link(config / "nvim", config_home / "nvim"),
-        Link(config / "vscode" / "settings.json", vscode_home / "settings.json"),
-        Link(config / "vscode" / "keybindings.json", vscode_home / "keybindings.json"),
-    )
+        portable("shell-nix.sh"),
+        portable("direnv/direnv.toml"),
+        portable("git/config.shared"),
+        portable("git/ignore"),
+        portable("nvim/init.lua"),
+        portable("nvim/lua"),
+        *fish(FISH_CORE),
+    ]
+    if role in {"server", "workstation"}:
+        links.extend((portable("zellij"), *fish(FISH_INFRASTRUCTURE)))
+        agents_source = config / "agents" / "AGENTS.md"
+        # Some clients share the same directory. Link a shared destination once.
+        instructions = dict.fromkeys(
+            (
+                home / ".agents" / "AGENTS.md",
+                codex_home / "AGENTS.md",
+                home / ".claude" / "CLAUDE.md",
+                home / ".gemini" / "AGENTS.md",
+                home / ".pi" / "agent" / "AGENTS.md",
+                config_home / "opencode" / "AGENTS.md",
+            )
+        )
+        links.extend(Link(agents_source, path) for path in instructions)
+        # Leave OpenCode service state and the global skill catalog alone.
+        links.extend(
+            portable(f"opencode/{name}") for name in ("opencode.jsonc", "agents", "commands")
+        )
+    if role == "workstation":
+        links.extend(
+            (
+                *fish(FISH_WORKSTATION),
+                portable("zed/extensions/blood"),
+                Link(config / "bunfig.toml", home / ".bunfig.toml"),
+                Link(config / "bunfig.toml", config_home / ".bunfig.toml"),
+                portable("ghostty"),
+                portable("rex"),
+            )
+        )
+    if agent_permissions:
+        links.append(
+            Link(
+                config / "fish" / "agent-permissions.fish",
+                config_home / "fish" / "conf.d" / "45-agent-permissions.fish",
+            )
+        )
+    return tuple(links)
 
 
 def _normalised_npmrc(contents: str) -> str:
@@ -189,7 +251,7 @@ def npmrc_state(kind: str, original: str, updated: str) -> NpmrcState:
     return NpmrcState.STALE
 
 
-def _prepare_npm(home: Path, *, output: Output) -> _PreparedFile | None:
+def _prepare_npm(home: Path, *, output: Output) -> PreparedFile | None:
     npmrc = home / ".npmrc"
     try:
         selected = capture_scoped_file_input(npmrc, scope_root=home)
@@ -218,7 +280,19 @@ def _prepare_npm(home: Path, *, output: Output) -> _PreparedFile | None:
         precondition=captured.state,
     )
     label = "Configured" if action is NpmrcAction.CREATE else "Updated"
-    return _PreparedFile(mutation, f"-> {label} npm settings in {npmrc}")
+    changes = []
+    for expected in ("prefix=${HOME}/.local", "min-release-age=1"):
+        key = expected.split("=", 1)[0]
+        matches = [
+            line
+            for line in original.splitlines()
+            if "=" in line and line.split("=", 1)[0].strip() == key
+        ]
+        if matches != [expected]:
+            changes.append(f"{'~' if matches else '+'} {key}")
+    return PreparedFile(
+        mutation, f"-> {label} npm settings in {npmrc}", tuple(changes) or ("~ line endings",)
+    )
 
 
 ANTIGRAVITY_TURBO_USER_SETTINGS: Mapping[str, str | bool] = {
@@ -331,7 +405,7 @@ def _merge_switchblade_overrides(original: str) -> str | None:
 
 def _prepare_switchblade_overrides(
     context: UserPathContext, *, output: Output
-) -> _PreparedFile | None:
+) -> PreparedFile | None:
     if context.platform.lower() != "darwin":
         return None
     overrides_path = switchblade_overrides_path(context)
@@ -358,7 +432,23 @@ def _prepare_switchblade_overrides(
         precondition=captured.state,
     )
     action = "Configured" if captured.state.kind == "absent" else "Updated"
-    return _PreparedFile(mutation, f"-> {action} Switchblade Ghostty aliases in {overrides_path}")
+    changes = []
+    for alias, key in SWITCHBLADE_MANAGED_ALIASES:
+        matches = [
+            line
+            for line in original.splitlines()
+            if len(row := line.split("\t")) >= 3
+            and row[0] == "A"
+            and row[1].strip().lower() == alias
+        ]
+        if matches != [f"A\t{alias}\t{key}"]:
+            changes.append(f"{'~' if matches else '+'} {alias}")
+    return PreparedFile(
+        mutation,
+        f"-> {action} Switchblade Ghostty aliases in {overrides_path}",
+        tuple(changes),
+        "Switchblade Ghostty aliases",
+    )
 
 
 def _json_object(contents: str, path: Path) -> dict[str, object]:
@@ -395,23 +485,27 @@ def _clone_json(value: object) -> object:
     return value
 
 
-def _deep_merge_mapping(target: dict[str, object], updates: Mapping[str, object]) -> bool:
-    """Merge updates into target recursively, preserving unmanaged nested keys."""
+def _deep_merge_mapping(
+    target: dict[str, object], updates: Mapping[str, object], prefix: str = ""
+) -> list[str]:
+    """Return only changed managed keys. Never expose local values or unrelated keys."""
 
-    changed = False
+    changes = []
     for key, value in updates.items():
-        if isinstance(value, Mapping):
-            existing = target.get(key)
-            if isinstance(existing, dict):
-                if _deep_merge_mapping(existing, value):
-                    changed = True
-            else:
-                target[key] = _clone_json(value)
-                changed = True
-        elif key not in target or not _json_values_equal(target[key], value):
+        path = f"{prefix}{key}"
+        existing = target.get(key)
+        if isinstance(value, Mapping) and (key not in target or isinstance(existing, dict)):
+            nested = existing if isinstance(existing, dict) else {}
+            children = _deep_merge_mapping(nested, value, f"{path}.")
+            if key not in target:
+                target[key] = nested
+                if not children:
+                    children.append(f"+ {path}")
+            changes.extend(children)
+        elif key not in target or not _json_values_equal(existing, value):
+            changes.append(f"{'~' if key in target else '+'} {path}")
             target[key] = _clone_json(value)
-            changed = True
-    return changed
+    return changes
 
 
 def _at_least(current: object, minimum: float) -> float:
@@ -429,7 +523,7 @@ def _prepare_json_config(
     section: str | None = None,
     minimums: Mapping[str, float] = {},
     output: Output,
-) -> _PreparedFile | None:
+) -> PreparedFile | None:
     config_path, scope_root = json_config_paths(context)[source]
     try:
         selected = capture_scoped_file_input(config_path, scope_root=scope_root)
@@ -456,7 +550,8 @@ def _prepare_json_config(
         **settings,
         **{key: _at_least(target.get(key), minimum) for key, minimum in minimums.items()},
     }
-    if not _deep_merge_mapping(target, effective_settings):
+    changes = _deep_merge_mapping(target, effective_settings, f"{section}." if section else "")
+    if not changes:
         output(f"-> {label} already configured in {config_path}")
         return None
     # Match each application's key order and Unicode formatting so only the
@@ -474,12 +569,10 @@ def _prepare_json_config(
         precondition=captured.state,
     )
     action = "Configured" if captured.state.kind == "absent" else "Updated"
-    return _PreparedFile(mutation, f"-> {action} {label} in {config_path}")
+    return PreparedFile(mutation, f"-> {action} {label} in {config_path}", tuple(changes), label)
 
 
-def _prepare_antigravity_skills(
-    context: UserPathContext, *, output: Output
-) -> _PreparedFile | None:
+def _prepare_antigravity_skills(context: UserPathContext, *, output: Output) -> PreparedFile | None:
     config_path, scope_root = json_config_paths(context)["antigravity-skills"]
     try:
         selected = capture_scoped_file_input(config_path, scope_root=scope_root)
@@ -504,10 +597,7 @@ def _prepare_antigravity_skills(
         f"{ANTIGRAVITY_SHARED_SKILLS_PATH}/",
         str(context.home / ".agents" / "skills"),
     }
-    if any(
-        isinstance(entry, dict) and entry.get("path") in equivalent_paths
-        for entry in entries
-    ):
+    if any(isinstance(entry, dict) and entry.get("path") in equivalent_paths for entry in entries):
         output(f"-> Antigravity shared skills already configured in {config_path}")
         return None
 
@@ -522,14 +612,22 @@ def _prepare_antigravity_skills(
         precondition=captured.state,
     )
     action = "Configured" if captured.state.kind == "absent" else "Updated"
-    return _PreparedFile(mutation, f"-> {action} Antigravity shared skills in {config_path}")
+    return PreparedFile(
+        mutation,
+        f"-> {action} Antigravity shared skills in {config_path}",
+        ("+ entries",),
+        "Antigravity shared skills",
+    )
 
 
-def _prepare_codex_template(repo_root: Path, codex_home: Path) -> _PreparedFile | str:
+def _prepare_codex_template(
+    repo_root: Path, codex_home: Path, *, agent_permissions: bool
+) -> PreparedFile | str:
     source = repo_root.resolve() / "config" / "codex" / "config.toml"
     destination = codex_home / "config.toml"
     captured = capture_file_input(destination)
     classification = classify(destination, source)
+    changes: tuple[str, ...] = ()
     if classification.state is DestinationState.CORRECT:
         contents = captured.contents if captured.contents is not None else source.read_bytes()
         message = f"-> Migrated Codex config symlink to local file: {destination}"
@@ -540,79 +638,285 @@ def _prepare_codex_template(repo_root: Path, codex_home: Path) -> _PreparedFile 
         return f"-> Preserved existing local Codex config: {destination}"
     else:
         contents = source.read_bytes()
+        if agent_permissions:
+            contents = (source.parent / "permissions.toml").read_bytes() + contents
+            changes = ("+ approval_policy", "+ sandbox_mode")
         message = f"-> Copied Codex config template to local file: {destination}"
-    return _PreparedFile(
+    return PreparedFile(
         FileMutation(
             destination=destination,
             visible_destination=destination,
             source="codex-template",
             contents=contents,
-            mode=source.stat().st_mode & 0o777,
+            mode=0o600,
             precondition=captured.state,
         ),
         message,
+        changes,
     )
 
 
-def _show_dry_run(
-    inventory: tuple[Link, ...],
+@dataclass(frozen=True)
+class ConfigurationPlan:
+    """The same captured inputs drive preview, installation and strict verification."""
+
+    inventory: tuple[Link, ...]
+    migrations: tuple[SymlinkMutation, ...]
+    migration_inputs: LocalState
+    files: tuple[PreparedFile, ...]
+    mutations: tuple[Mutation, ...]
+    roots: tuple[Path, ...]
+    directories: tuple[Path, ...]
+    backups: frozenset[Path]
+    changed_links: frozenset[Path]
+    preserved_codex: str | None
+
+    def show(self, output: Output, *, compact: bool) -> None:
+        def count(number: int, singular: str, plural: str | None = None) -> str:
+            unit = singular if number == 1 else plural or f"{singular}s"
+            return f"{number} {unit}"
+
+        def display(path: Path) -> str:
+            if path.is_relative_to(self.roots[0]):
+                return f"~/{path.relative_to(self.roots[0])}"
+            return str(path)
+
+        changed = len(self.changed_links)
+        settings = sum(len(file.changes) for file in self.files)
+        output(f"{len(self.inventory) - changed} links unchanged, {changed} to link")
+        output(
+            f"{count(settings, 'setting')} to update, {count(len(self.files), 'file')} to write, "
+            f"{count(len(self.directories), 'directory', 'directories')} to create, "
+            f"{count(len(self.backups), 'backup')}"
+        )
+        for old in self.migrations:
+            if compact:
+                output(f"  Migrate {display(old.destination)} (back up directory link)")
+            else:
+                output(f"[DRY] Would back up directory link and migrate: {old.destination}")
+        for link in self.inventory:
+            if link.destination not in self.changed_links:
+                if not compact:
+                    output(f"[DRY] Already linked: {link.destination} -> {link.source}")
+                continue
+            if compact:
+                action = "Back up and link" if link.destination in self.backups else "Link"
+                output(f"  {action} {display(link.destination)}")
+                continue
+            output(f"[DRY] Would link: {link.destination} -> {link.source}")
+            if link.destination in self.backups:
+                if link.destination.is_symlink():
+                    output("      (would back up and replace existing symlink)")
+                else:
+                    output(f"      (would back up existing {link.destination})")
+        for path in self.directories:
+            if compact:
+                output(f"  Create directory {display(path)}")
+            else:
+                output(f"[DRY] Would create directory: {path}")
+        for prepared in self.files:
+            mutation = prepared.mutation
+            backup = " (with backup)" if mutation.destination in self.backups else ""
+            if not compact:
+                output(f"[DRY] Would {prepared.description}{backup}")
+                continue
+            action = "Update" if mutation.destination in self.backups else "Create"
+            label = f"{prepared.label} at " if prepared.label else ""
+            output(f"  {action} {label}{display(mutation.visible_destination)}{backup}")
+            for change in prepared.changes:
+                output(f"    {change}")
+
+
+def _prepare_application_files(
+    repo_root: Path,
+    context: UserPathContext,
+    role: str,
+    agent_permissions: bool,
+    output: Output,
+) -> tuple[list[PreparedFile], str | None]:
+    files: list[PreparedFile] = []
+    preserved = None
+
+    def add(prepared: PreparedFile | None) -> None:
+        if prepared is not None:
+            files.append(prepared)
+
+    if role == "workstation":
+        add(_prepare_npm(context.home, output=output))
+        for source, name, label in (
+            ("t3-settings", "settings.json", "T3 Code settings"),
+            ("t3-client-settings", "client-settings.json", "T3 Code client settings"),
+        ):
+            path = repo_root / "config" / "t3" / name
+            settings = _json_object(path.read_text(), path)
+            if source == "t3-settings":
+                permissions = path.with_name("permissions.json")
+                settings.pop("defaultRuntimeMode", None)
+                if agent_permissions:
+                    settings.update(_json_object(permissions.read_text(), permissions))
+            add(_prepare_json_config(context, source, label, settings, output=output))
+        add(_prepare_switchblade_overrides(context, output=output))
+    if agent_permissions:
+        add(
+            _prepare_json_config(
+                context,
+                "antigravity-config",
+                "Antigravity Turbo mode",
+                ANTIGRAVITY_TURBO_USER_SETTINGS,
+                section="userSettings",
+                output=output,
+            )
+        )
+    if role in {"server", "workstation"}:
+        add(_prepare_antigravity_skills(context, output=output))
+        add(
+            _prepare_json_config(
+                context,
+                "claude-settings",
+                "Claude Code transcript retention and skill listing space",
+                {},
+                minimums=CLAUDE_MINIMUM_SETTINGS,
+                output=output,
+            )
+        )
+    if role != "minimal" or agent_permissions:
+        codex = _prepare_codex_template(
+            repo_root, context.codex_home, agent_permissions=agent_permissions
+        )
+        if isinstance(codex, str):
+            preserved = codex
+        else:
+            add(codex)
+    return files, preserved
+
+
+def plan_configuration(
     repo_root: Path,
     context: UserPathContext,
     *,
-    output: Output,
-) -> None:
+    role: str,
+    agent_permissions: bool = False,
+    output: Output = lambda _: None,
+) -> ConfigurationPlan:
+    """Compare selected inputs with the live home without creating a journal or a file."""
+
+    inventory = managed_links(
+        repo_root,
+        home=context.home,
+        config_home=context.config_home,
+        codex_home=context.codex_home,
+        system=context.platform,
+        role=role,
+        agent_permissions=agent_permissions,
+    )
     missing = [link.source for link in inventory if not link.source.exists()]
     if missing:
         rendered = ", ".join(str(path) for path in missing)
         raise LinkError(f"managed source is missing ({rendered}); no destinations were changed")
-    for link in inventory:
-        # Mirror the apply path, which leaves correct links untouched.
-        state = classify(link.destination, link.source).state
-        if state is DestinationState.CORRECT:
-            output(f"[DRY] Already linked: {link.destination} -> {link.source}")
-            continue
-        output(f"[DRY] Would link: {link.destination} -> {link.source}")
-        if state in (DestinationState.STALE, DestinationState.BROKEN):
-            output("      (would replace existing symlink)")
-        elif state is not DestinationState.ABSENT:
-            output(f"      (would backup existing {link.destination})")
-    home = context.home
-    codex_home = context.codex_home
-    json_configs = json_config_paths(context)
-    npmrc = home / ".npmrc"
-    output(f"[DRY] Would ensure npm global prefix in {npmrc}: ${{HOME}}/.local")
-    output("[DRY] Would ensure npm minimum release age: 1 day")
-    output(f"[DRY] Would ensure npm global directories exist under: {home / '.local'}")
-    antigravity_config, _ = json_configs["antigravity-config"]
-    output(f"[DRY] Would ensure Antigravity Turbo mode in {antigravity_config}")
-    antigravity_skills, _ = json_configs["antigravity-skills"]
-    output(f"[DRY] Would ensure Antigravity shared skills in {antigravity_skills}")
-    claude_settings, _ = json_configs["claude-settings"]
-    output(
-        "[DRY] Would ensure Claude Code transcript retention and skill listing space "
-        f"in {claude_settings}"
+    roots = (
+        context.home, context.config_home, context.codex_home, context.t3_home, context.state_home
     )
-    t3_settings, _ = json_configs["t3-settings"]
-    output(f"[DRY] Would ensure T3 Code settings in {t3_settings}")
-    t3_client_settings, _ = json_configs["t3-client-settings"]
-    output(f"[DRY] Would ensure T3 Code client settings in {t3_client_settings}")
-    if context.platform.lower() == "darwin":
-        overrides_path = switchblade_overrides_path(context)
-        output(f"[DRY] Would ensure Switchblade Ghostty aliases (g, gh) in {overrides_path}")
-    destination = codex_home / "config.toml"
-    source = repo_root.resolve() / "config" / "codex" / "config.toml"
-    if destination.is_symlink():
-        output(f"[DRY] Would migrate Codex config symlink to local file: {destination}")
-    elif destination.exists():
-        output(f"[DRY] Would preserve existing local Codex config: {destination}")
-    else:
-        output(f"[DRY] Would copy Codex config template: {source} -> {destination}")
+    selected: set[str] = set()
+    migrations: list[SymlinkMutation] = []
+    for old in legacy_directory_links(repo_root, context.config_home):
+        if not any(old.destination in link.destination.parents for link in inventory):
+            continue
+        selected.add(old.destination.name)
+        state = classify(old.destination, old.source).state
+        if state is DestinationState.CORRECT:
+            migrations.append(
+                SymlinkMutation(
+                    destination=old.destination,
+                    source=old.source,
+                    present=False,
+                )
+            )
+        elif state not in (DestinationState.ABSENT, DestinationState.UNMANAGED_DIRECTORY):
+            raise LinkError(f"Cannot migrate unmanaged configuration path: {old.destination}")
+
+    detached = {old.destination for old in migrations}
+    config = (repo_root / "config").resolve()
+    try:
+        migrating = {path.name for path in detached}
+        templates = editor_templates(context)
+        local = prepare_local_state(
+            config, context, selected - migrating, migrating=False,
+            templates=templates, output=output,
+        )
+        migration_inputs = prepare_local_state(
+            config, context, migrating, migrating=True, templates=templates, output=output
+        )
+        files = [*local.files, *migration_inputs.files]
+        directories = [*local.directories, *migration_inputs.directories]
+        applications, preserved = _prepare_application_files(
+            repo_root, context, role, agent_permissions, output
+        )
+        files.extend(applications)
+        if role == "workstation":
+            directories.extend(
+                DirectoryMutation(destination=context.home / ".local" / name)
+                for name in ("bin", "lib")
+            )
+        mutations: tuple[Mutation, ...] = (
+            *(DirectoryMutation(destination=path, must_create=True) for path in sorted(detached)),
+            *(
+                SymlinkMutation(destination=link.destination, source=link.source)
+                for link in inventory
+            ),
+            *(prepared.mutation for prepared in files),
+            *directories,
+        )
+        # The children of a legacy link will be absent after detaching it. Looking
+        # through it now would mistake checkout files for writable local inputs.
+        visible: list[Mutation] = [*migrations]
+        pending_directories: set[Path] = set()
+        changed: set[Path] = set()
+        destinations: set[Path] = set()
+        for mutation in mutations:
+            path = mutation.destination
+            if path in destinations:
+                raise LinkError(f"destination is planned more than once: {path}")
+            destinations.add(path)
+            root = next((d for d in detached if path.is_relative_to(d)), None)
+            if root is None:
+                if path.is_relative_to(config):
+                    raise LinkError(
+                        f"refusing to write application state into the checkout: {path}"
+                    )
+                visible.append(mutation)
+                continue
+            if isinstance(mutation, SymlinkMutation):
+                changed.add(path)
+            parent = path if isinstance(mutation, DirectoryMutation) else path.parent
+            while parent.is_relative_to(root):
+                pending_directories.add(parent)
+                parent = parent.parent
+        actions = preview_mutations(tuple(visible), authority_roots=roots)
+    except (MutationExecutionError, OSError, UnicodeError) as error:
+        raise LinkError(f"cannot prepare link setup: {error}") from error
+    for action in actions:
+        if isinstance(action.mutation, DirectoryMutation):
+            pending_directories.add(action.mutation.destination)
+        elif isinstance(action.mutation, SymlinkMutation) and action.mutation.present:
+            changed.add(action.mutation.destination)
+    return ConfigurationPlan(
+        inventory=inventory,
+        migrations=tuple(migrations),
+        migration_inputs=migration_inputs,
+        files=tuple(files),
+        mutations=mutations,
+        roots=roots,
+        directories=tuple(sorted(pending_directories)),
+        backups=frozenset(a.mutation.destination for a in actions if a.backup is not None),
+        changed_links=frozenset(changed),
+        preserved_codex=preserved,
+    )
 
 
 def _report_results(
     inventory: tuple[Link, ...],
     results: tuple[MutationResult, ...],
-    prepared_files: tuple[_PreparedFile, ...],
+    prepared_files: tuple[PreparedFile, ...],
     preserved_codex_message: str | None,
     *,
     output: Output,
@@ -638,7 +942,10 @@ def link_config(
     *,
     environ: Mapping[str, str] | None = None,
     system: str | None = None,
+    role: str = "workstation",
+    agent_permissions: bool = False,
     dry_run: bool = False,
+    compact: bool = False,
     output: Output = print,
     now: Timestamp = lambda: int(time.time()),
     journal: OperationJournal | None = None,
@@ -647,106 +954,64 @@ def link_config(
 
     values = os.environ if environ is None else environ
     context = UserPathContext.from_environment(values, system=system)
-    home = context.home
-    codex_home = context.codex_home
-    inventory = managed_links(
+    plan = plan_configuration(
         repo_root,
-        home=home,
-        config_home=context.config_home,
-        codex_home=codex_home,
-        system=context.platform,
+        context,
+        role=role,
+        agent_permissions=agent_permissions,
+        output=(lambda _: None) if dry_run else output,
     )
     if dry_run:
-        _show_dry_run(inventory, repo_root, context, output=output)
+        plan.show(output, compact=compact)
         return
-
-    missing = [link.source for link in inventory if not link.source.exists()]
-    if missing:
-        rendered = ", ".join(str(path) for path in missing)
-        raise LinkError(f"managed source is missing ({rendered}); no destinations were changed")
-    try:
-        prepared_npm = _prepare_npm(home, output=output)
-        prepared_antigravity = _prepare_json_config(
-            context,
-            "antigravity-config",
-            "Antigravity Turbo mode",
-            ANTIGRAVITY_TURBO_USER_SETTINGS,
-            section="userSettings",
-            output=output,
-        )
-        prepared_antigravity_skills = _prepare_antigravity_skills(context, output=output)
-        prepared_claude = _prepare_json_config(
-            context,
-            "claude-settings",
-            "Claude Code transcript retention and skill listing space",
-            {},
-            minimums=CLAUDE_MINIMUM_SETTINGS,
-            output=output,
-        )
-        t3_settings_source = repo_root / "config" / "t3" / "settings.json"
-        prepared_t3_settings = _prepare_json_config(
-            context,
-            "t3-settings",
-            "T3 Code settings",
-            _json_object(t3_settings_source.read_text(), t3_settings_source),
-            output=output,
-        )
-        t3_client_settings_source = repo_root / "config" / "t3" / "client-settings.json"
-        prepared_t3_client_settings = _prepare_json_config(
-            context,
-            "t3-client-settings",
-            "T3 Code client settings",
-            _json_object(t3_client_settings_source.read_text(), t3_client_settings_source),
-            output=output,
-        )
-        prepared_switchblade = _prepare_switchblade_overrides(context, output=output)
-        prepared_codex = _prepare_codex_template(repo_root, codex_home)
-    except (MutationExecutionError, OSError, UnicodeError) as error:
-        raise LinkError(f"cannot prepare link setup: {error}") from error
-    prepared_files = tuple(
-        prepared
-        for prepared in (
-            prepared_npm,
-            prepared_antigravity,
-            prepared_antigravity_skills,
-            prepared_claude,
-            prepared_t3_settings,
-            prepared_t3_client_settings,
-            prepared_switchblade,
-            prepared_codex,
-        )
-        if isinstance(prepared, _PreparedFile)
-    )
-    preserved_codex_message = prepared_codex if isinstance(prepared_codex, str) else None
-    mutations: tuple[Mutation, ...] = (
-        *(SymlinkMutation(destination=link.destination, source=link.source) for link in inventory),
-        *(prepared.mutation for prepared in prepared_files),
-        DirectoryMutation(destination=home / ".local" / "bin"),
-        DirectoryMutation(destination=home / ".local" / "lib"),
-    )
 
     owns_journal = journal is None
     if owns_journal:
         journal = OperationJournal("link", repo_root, environ=values)
         journal.transition("applying")
     try:
+        timestamp = now()
+        if plan.migrations:
+            removed = execute_mutations(
+                plan.migrations, journal=journal, timestamp=timestamp, authority_roots=plan.roots
+            )
+            for result in removed:
+                output(f"-> Backed up {result.mutation.destination} to {result.backup}")
+            # An application could have saved data through a link between preview
+            # and detachment. Keep the backups recoverable instead of importing
+            # stale data, even if the set of files itself changed.
+            try:
+                fresh = prepare_local_state(
+                    (repo_root / "config").resolve(), context,
+                    {old.destination.name for old in plan.migrations}, migrating=True,
+                    templates=editor_templates(context),
+                )
+            except (OSError, LinkError, MutationExecutionError) as error:
+                raise MutationExecutionError(
+                    f"cannot recheck local state during migration: {error}", restored=False
+                ) from error
+            if fresh != plan.migration_inputs:
+                raise MutationExecutionError(
+                    "local state changed during migration", restored=False
+                )
         results = execute_mutations(
-            mutations,
+            plan.mutations,
             journal=journal,
-            timestamp=now(),
-            authority_roots=(home, context.config_home, codex_home, context.t3_home),
+            timestamp=timestamp,
+            authority_roots=plan.roots,
         )
     except MutationExecutionError as error:
         if journal is not None and journal.state not in {"failed", "recovery-needed"}:
             journal.transition("failed")
-        status = "prior destination restored" if error.restored else "recovery manifest preserved"
+        restored = error.restored and journal is not None and journal.state != "recovery-needed"
+        status = "prior destination restored" if restored else "recovery manifest preserved"
         raise LinkError(f"cannot atomically update link setup: {error}; {status}") from error
 
     _report_results(
-        inventory,
+        plan.inventory,
         results,
-        prepared_files,
-        preserved_codex_message,
+        plan.files,
+        plan.preserved_codex,
         output=output,
     )
     if owns_journal and journal is not None:

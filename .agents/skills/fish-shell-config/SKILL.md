@@ -15,7 +15,9 @@ old definition. Use `type -a NAME` or `abbr --show` to identify the owner.
   A shortcut invoked as `git NAME` belongs in Git's alias section.
 - For argument handling or branching, use an autoloaded
   `functions/NAME.fish`. Preserve argument boundaries and exit status.
-  Put completions under `completions/`.
+  Put completions under `completions/`. Add new files to the appropriate
+  role in [the link inventory](../../../src/dotfiles_setup/links.py).
+  Universal variables and application-generated files stay in the local directory.
 - For startup, follow the numbered files in `conf.d/` and check
   [config.fish](../../../config/fish/config.fish). Guard optional programs
   and keep interactive output out of noninteractive shells. Check both

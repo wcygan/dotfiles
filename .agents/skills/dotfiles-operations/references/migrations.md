@@ -4,6 +4,41 @@ Read this reference before changing compatibility guarantees, restoring retired
 behavior, or replacing a setup boundary. Add an entry when a breaking change is
 intentional, alongside focused migration tests.
 
+## Role-specific configuration and writable application state
+
+This supersedes the Git and Neovim directory layout from 2026-11-09.
+In the checkout that owns the active generation, run `./bootstrap.sh plan`.
+Resolve pending recovery first. Close apps that save settings and inspect
+`git status --short` for local changes before switching revisions.
+
+An authorized `link` or `install` backs up recognized Git, Fish, Neovim and
+Zed directory links. Git now has a writable config that includes the linked
+`config.shared` and a local `config.local`. Fish universal variables, Git
+identity, the Neovim plugin lock and Zed prompts, themes and conversations
+are copied to local files. Existing private data stays in the original
+checkout. Backups of directory links still point to that checkout. Inspect
+them for other local additions. A foreign link or a non-regular private file
+stops the migration. Resolve the conflict before retrying.
+
+Zed and VS Code settings and keymaps are writable copies. Setup records
+the hashes of copies it installed in the private `editor-templates.json`
+receipt. It preserves local edits and refreshes untouched copies on the
+next authorized run. Uninstall preserves these files.
+
+The active role now selects the configuration. Switching roles leaves
+previous files in place. Server and workstation include command-line agent
+preferences. Only workstation includes desktop applications. Elevated agent
+settings and Fish bypass shortcuts require `--agent-permissions` on any
+role. A normal run leaves prior choices alone.
+
+Verify with `./bootstrap.sh verify` and repeat `./bootstrap.sh plan` with
+the same options. A missing managed setting now fails strict verification.
+If interrupted, inspect `./bootstrap.sh recover`. Recovery restores the old
+links only when no later edits block restoration. Package rollback retains
+configuration. The migration, crash sweep and drift tests are in
+`tests/test_local_state.py`, `tests/test_crash_sweep.py` and
+`tests/test_configuration_plan.py`.
+
 ## Low-memory Linux hosts
 
 A first install now prefers `minimal` on Linux and WSL with at most 2 GiB of

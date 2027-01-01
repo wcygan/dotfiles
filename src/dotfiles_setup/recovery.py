@@ -16,6 +16,7 @@ from dotfiles_setup.lifecycle import (
     RecoveryPhase,
     advance_recovery,
 )
+from dotfiles_setup.local_state import LOCAL_FILES, ZED_STATE
 from dotfiles_setup.manifest import ManifestRepository
 from dotfiles_setup.mutations import (
     DirectoryRecoveryRecord,
@@ -50,8 +51,13 @@ def _allowed_links(
         config_home=context.config_home,
         codex_home=context.codex_home,
         system=context.platform,
+        agent_permissions=True,
     )
-    return {link.destination: link.source for link in inventory}
+    legacy = (
+        *link_inventory.legacy_directory_links(repository_root, context.config_home),
+        *link_inventory.legacy_editor_links(repository_root, context),
+    )
+    return {link.destination: link.source for link in (*legacy, *inventory)}
 
 
 def _recorded_path(value: str, label: str) -> Path:
@@ -112,6 +118,32 @@ def _validate_file_entry(
             and visible == expected_visible
             and destination.resolve(strict=False).is_relative_to(scope_root.resolve())
         )
+    elif source == "editor-template":
+        valid_scope = (
+            manifest.get("command") in {"link", "install"}
+            and destination == visible
+            and destination in link_inventory.editor_templates(context).values()
+        )
+    elif source == "editor-receipt":
+        valid_scope = (
+            manifest.get("command") in {"link", "install"}
+            and destination == visible == context.state_directory / "editor-templates.json"
+            and record.prior_kind in {"file", "absent"}
+        )
+    elif source in LOCAL_FILES:
+        valid_scope = (
+            manifest.get("command") in {"link", "install"}
+            and destination == visible == context.config_home / LOCAL_FILES[source]
+            and (record.prior_kind == "absent"
+                 or (source == "git-includes" and record.prior_kind == "file"))
+        )
+    elif source == "zed-state":
+        valid_scope = (
+            manifest.get("command") in {"link", "install"}
+            and destination == visible
+            and record.prior_kind == "absent"
+            and any(context.config_home / "zed" / name in destination.parents for name in ZED_STATE)
+        )
     elif source == "codex-template":
         valid_scope = (
             manifest.get("command") in {"link", "install"}
@@ -126,9 +158,10 @@ def _validate_file_entry(
         raise RecoveryError(
             f"file recovery destination is outside the managed scope: {destination}"
         )
-    if source == "codex-template" and visible.is_symlink():
+    if source in {"codex-template", "editor-template"} and visible.is_symlink():
         if record.prior_kind != "symlink" or os.readlink(visible) != record.prior_target:
-            raise RecoveryError(f"Codex config symlink changed after interruption: {visible}")
+            label = "Codex" if source == "codex-template" else "Editor"
+            raise RecoveryError(f"{label} config symlink changed after interruption: {visible}")
     elif visible.is_symlink():
         if visible.resolve(strict=False) != destination:
             raise RecoveryError(f"shell file symlink changed after interruption: {visible}")
@@ -202,7 +235,9 @@ def _validate_entries(
                     break
                 parent = parent.parent
     records: list[RecoveryRecord] = []
-    root_candidates = (home, context.config_home, codex_home, context.t3_home)
+    root_candidates = (
+        home, context.config_home, codex_home, context.t3_home, context.state_home,
+    )
     roots = tuple(
         root
         for root in root_candidates
@@ -210,6 +245,19 @@ def _validate_entries(
             root != other and root.is_relative_to(other) for other in root_candidates
         )
     )
+    # A retry may find the old parent link already restored. Inactive child
+    # records require no filesystem access. Never inspect paths through that link.
+    restored_roots = {
+        link.destination for link in link_inventory.legacy_directory_links(
+            repository, context.config_home
+        )
+        if link.destination.is_symlink()
+    }
+    def inaccessible_child(record: RecoveryRecord) -> bool:
+        return (record.recovered or not record.mutation_started) and any(
+            parent in record.destination.parents for parent in restored_roots
+        )
+
     for raw in entries:
         if not isinstance(raw, dict):
             raise RecoveryError("recovery manifest contains an invalid entry")
@@ -218,7 +266,8 @@ def _validate_entries(
         except MutationRecordError as error:
             raise RecoveryError(f"invalid recovery manifest entry: {error}") from error
         destination = _recorded_path(str(record.destination), "destination")
-        _validate_managed_parent(destination, roots)
+        if not inaccessible_child(record):
+            _validate_managed_parent(destination, roots)
         records.append(record)
     planned_missing_roots = {
         record.destination
@@ -235,6 +284,8 @@ def _validate_entries(
         and not record.recovered
     }
     for record in records:
+        if inaccessible_child(record):
+            continue
         destination = record.destination
         _validate_result_backup(
             record,
@@ -243,7 +294,11 @@ def _validate_entries(
             planned_missing_roots,
         )
         if isinstance(record, DirectoryRecoveryRecord):
-            if destination not in directory_destinations:
+            zed_state = manifest.get("command") in {"install", "link"} and any(
+                destination.is_relative_to(context.config_home / "zed" / name)
+                for name in ZED_STATE
+            )
+            if destination not in directory_destinations and not zed_state:
                 raise RecoveryError(
                     f"directory recovery destination is outside managed scope: {destination}"
                 )
@@ -330,6 +385,8 @@ def _allowed_directories(
     roots = (home, context.config_home, context.codex_home, context.t3_home)
     destinations = {
         *allowed_links,
+        *link_inventory.editor_templates(context).values(),
+        *(context.config_home / relative for relative in LOCAL_FILES.values()),
         *shell_destinations,
         home / ".npmrc",
         link_inventory.switchblade_overrides_path(context),

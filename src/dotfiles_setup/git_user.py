@@ -47,6 +47,11 @@ def configure_git_user(
     """
     context = UserPathContext.from_environment(environ, home=home)
     path = context.config_home / "git" / "config.local"
+    if path.parent.is_symlink() or path.is_symlink() or (path.parent / "config").is_symlink():
+        raise GitUserError(
+            "Git identity needs a local configuration directory and local files. "
+            "Inspect ./bootstrap.sh plan and migrate with ./bootstrap.sh link first."
+        )
     interactive = all(value is None for value in (name, email, update, remove_global))
     exists = path.is_file()
     existing_name = _get_config(run, ("--file", str(path)), "user.name") if exists else None

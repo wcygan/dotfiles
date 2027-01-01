@@ -1,0 +1,3 @@
+# Explicit --agent-permissions on first setup only.
+approval_policy = "never"
+sandbox_mode = "danger-full-access"

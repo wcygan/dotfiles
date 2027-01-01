@@ -8,7 +8,7 @@ description: Diagnose lazygit settings, pager behavior, custom commands, keybind
 Compare the ordinary Git diff with what lazygit displays. Use
 `lazygit --print-config-dir` to locate the active directory and inspect
 any explicit overrides. Check `git config --show-origin --get core.pager`
-and the relevant pager settings in [Git config](../../../config/git/config).
+and the relevant pager settings in [Git config](../../../config/git/config.shared).
 For delta, confirm the executable is available to the process running
 lazygit. Check the installed version before using [examples](REFERENCE.md)
 or the [upstream configuration guide](https://github.com/jesseduffield/lazygit/blob/master/docs/Config.md).

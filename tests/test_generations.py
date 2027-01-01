@@ -238,11 +238,11 @@ def test_link_failure_recovers_and_retries(profiles, monkeypatch, fault):
             patch.setattr(installer, "run_verify", lambda *a, **kw: 1)
             assert install() == 1
     assert p.active() is None
-    assert not (Path(p.env["HOME"]) / ".config/fish").is_symlink()
+    assert not (Path(p.env["HOME"]) / ".config/fish/config.fish").is_symlink()
     assert not installer.ManifestRepository.from_environment(p.env).pending()
     monkeypatch.setattr(installer, "run_verify", lambda *a, **kw: 0)
     assert install() == 0
-    assert (Path(p.env["HOME"]) / ".config/fish").is_symlink()
+    assert (Path(p.env["HOME"]) / ".config/fish/config.fish").is_symlink()
 
 
 def test_retry_after_hard_stop(profiles, monkeypatch):
@@ -267,7 +267,7 @@ def test_verify_rejects_interrupted_activation(profiles, monkeypatch):
     monkeypatch.setattr(cli, "REPO_ROOT", p.repo)
     monkeypatch.setenv("HOME", p.env["HOME"])
     monkeypatch.delenv("XDG_STATE_HOME", raising=False)
-    monkeypatch.setattr(cli, "run_verify", lambda *_: 0)
+    monkeypatch.setattr(cli, "run_verify", lambda *args, **kwargs: 0)
     candidate = p.build("server", "test")
     p.activate(candidate)
     assert cli.main(["verify"]) == 1

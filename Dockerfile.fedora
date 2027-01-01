@@ -59,6 +59,8 @@ RUN NIX_CONFIG="${ACCEPTANCE_NIX_CONFIG:-${NIX_CONFIG:-}}" ./bootstrap.sh instal
 # The same setup operation must be idempotent.
 RUN ./bootstrap.sh install && ./bootstrap.sh profile && ./bootstrap.sh doctor && ./bootstrap.sh verify
 
+COPY --chown=tester:tester tests/interactive_git.py ./tests/interactive_git.py
+
 # Check the installed result from a login shell, as a user would meet it.
 RUN <<'SMOKE'
 #!/bin/bash -l
@@ -82,6 +84,7 @@ current="$HOME/.local/state/dotfiles/current"
 minimal=$(readlink "$current")
 test -x "$current/bin/zoxide"
 test ! -e "$current/bin/talosctl"
+"$current/bin/python3" tests/interactive_git.py
 ./bootstrap.sh install
 test "$(readlink "$current")" = "$minimal"
 ./bootstrap.sh verify

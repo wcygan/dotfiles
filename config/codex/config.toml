@@ -1,7 +1,6 @@
 # Personal Codex defaults tracked by dotfiles.
 # Keep auth, generated state, and machine-specific [projects] trust entries out of git.
-approval_policy = "never"
-sandbox_mode = "danger-full-access"
+# Approval and sandbox preferences belong to this machine.
 model_verbosity = "low"
 
 [plugins."github@openai-curated"]

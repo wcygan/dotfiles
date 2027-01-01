@@ -88,6 +88,25 @@ class _ShellPlan:
     precondition: FileInputState
 
 
+def plan_shell_handoff(
+    home: Path, shell: str | None, *, ssh_path_only: bool = False,
+) -> tuple[FileMutation, ...]:
+    """Inspect the requested startup blocks without exposing the rest of each file."""
+
+    requested = {home / ".bashrc": []} if ssh_path_only else _requested_shell_blocks(home, shell)
+    return tuple(
+        FileMutation(
+            destination=plan.effective_path,
+            visible_destination=plan.visible_path,
+            source="shell-handoff",
+            contents=plan.updated.encode(),
+            mode=plan.mode,
+            precondition=plan.precondition,
+        )
+        for plan in _plan_shell_files(requested, home)
+    )
+
+
 def configure_shell_handoff(
     *,
     home: Path | None = None,
@@ -103,23 +122,7 @@ def configure_shell_handoff(
     input is requested.
     """
     home_directory = UserPathContext.from_environment(home=home).home
-    requested = (
-        {home_directory / ".bashrc": []}
-        if ssh_path_only
-        else _requested_shell_blocks(home_directory, shell)
-    )
-    plans = _plan_shell_files(requested, home_directory)
-    mutations = tuple(
-        FileMutation(
-            destination=plan.effective_path,
-            visible_destination=plan.visible_path,
-            source="shell-handoff",
-            contents=plan.updated.encode(),
-            mode=plan.mode,
-            precondition=plan.precondition,
-        )
-        for plan in plans
-    )
+    mutations = plan_shell_handoff(home_directory, shell, ssh_path_only=ssh_path_only)
     try:
         results = execute_mutations(
             mutations,
@@ -133,7 +136,7 @@ def configure_shell_handoff(
             f"cannot atomically complete shell handoff: {error}; {status}"
         ) from error
     return ShellHandoffResult(
-        tuple(plan.visible_path for plan in plans),
+        tuple(mutation.visible_destination for mutation in mutations),
         tuple(result.backup for result in results if result.backup is not None),
     )
 

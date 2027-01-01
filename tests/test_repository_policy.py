@@ -80,7 +80,10 @@ def test_shell_compatibility_config_remains_declarative() -> None:
 
 
 def test_tracked_git_config_holds_no_machine_local_values() -> None:
-    config = REPO_ROOT.joinpath("config/git/config").read_text()
+    config = "".join(
+        REPO_ROOT.joinpath("config/git", filename).read_text()
+        for filename in ("config", "config.shared")
+    )
 
     assert "path = config.local" in config
     assert "[user]" not in config
@@ -416,6 +419,7 @@ def test_docker_acceptance_proves_install_reinstall_and_the_installed_result() -
             "command -v rg",
             "command -v nvim",
             "__direnv_export_eval",
+            '"$current/bin/python3" tests/interactive_git.py',
         ):
             assert check in smoke
         for installer in ("install.determinate.systems", "curl --proto", "| sh"):

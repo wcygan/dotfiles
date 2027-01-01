@@ -37,7 +37,12 @@ def fingerprint(job):
         # Locked tests can inspect repository policy and fixtures anywhere in the tree.
         paths = []
     if job in ("ubuntu", "fedora"):
-        paths += ["Dockerfile." + job, ".dockerignore", "tests/docker_matrix.py"]
+        paths += [
+            "Dockerfile." + job,
+            ".dockerignore",
+            "tests/docker_matrix.py",
+            "tests/interactive_git.py",
+        ]
     image = [os.environ.get(key) for key in ("ImageOS", "ImageVersion", "RUNNER_ARCH")]
     if not all(image):
         return None
@@ -56,6 +61,7 @@ def fingerprint(job):
         if (
             mode in (b"100644", b"100755")
             and check_kind(decoded) in {"lua", "json", "jsonc", "toml", "opencode-md"}
+            and not decoded.startswith(("config/t3/", "config/codex/"))
             and not (job == "quality" and decoded.startswith(OPENCODE_PREFIXES))
         ):
             record = mode + b"\t" + path

@@ -104,17 +104,22 @@ def test_checkout_ownership_preserves_human_edits(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("system", ["Darwin", "Linux"])
 def test_scheduler_uses_nightly_gate_and_no_catch_up_policy(tmp_path: Path, system: str) -> None:
-    context = UserPathContext.from_environment({"HOME": str(tmp_path)}, system=system)
+    t3 = str(tmp_path / "custom T3")
+    context = UserPathContext.from_environment(
+        {"HOME": str(tmp_path), "T3CODE_HOME": t3}, system=system
+    )
     contents = schedule_contents(tmp_path / "repo with spaces", context, enabled=True)
     if system == "Darwin":
         job = plistlib.loads(next(iter(contents.values())))
         assert job["StartCalendarInterval"] == {"Hour": 3, "Minute": 0}
         assert job["ProgramArguments"][-1] == "nightly-run"
+        assert job["EnvironmentVariables"]["T3CODE_HOME"] == t3
         assert "RunAtLoad" not in job and "KeepAlive" not in job
         assert job["Disabled"] is False
     else:
         service, timer = [data.decode() for data in contents.values()]
         assert '"nightly-run"' in service
+        assert f'Environment="T3CODE_HOME={t3}"' in service
         assert "03:00:00" in timer
         assert "Persistent=false" in timer and "WakeSystem=false" in timer
 

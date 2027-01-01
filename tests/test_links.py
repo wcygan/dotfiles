@@ -42,7 +42,9 @@ def test_links_use_absolute_sources_and_are_idempotent(tmp_path: Path) -> None:
     link_config(repo, environ=values, system="Linux")
     link_config(repo, environ=values, system="Linux")
 
-    assert (xdg / "git").readlink() == (repo / "config" / "git").resolve()
+    assert (xdg / "git/config.shared").readlink() == (repo / "config/git/config.shared").resolve()
+    assert not (xdg / "git").is_symlink()
+    assert not (xdg / "git/config").is_symlink()
     assert (home / ".tmux.conf").readlink() == (repo / "config" / "tmux" / "tmux.conf").resolve()
     assert compatibility_agents.readlink() == Path("../agents/AGENTS.md")
     assert compatibility_agents.resolve() == authoritative_agents.resolve()
@@ -53,7 +55,9 @@ def test_links_use_absolute_sources_and_are_idempotent(tmp_path: Path) -> None:
     assert not (codex / "config.toml").is_symlink()
     template = repo / "config" / "codex" / "config.toml"
     assert (codex / "config.toml").read_text() == template.read_text()
-    assert (xdg / "Code" / "User" / "settings.json").is_symlink()
+    editor = xdg / "Code/User/settings.json"
+    assert editor.is_file() and not editor.is_symlink()
+    assert editor.read_bytes() == (repo / "config/vscode/settings.json").read_bytes()
 
 
 def test_idempotent_link_run_does_not_report_transient_backups(tmp_path: Path) -> None:
@@ -73,7 +77,7 @@ def test_darwin_uses_application_support_for_vscode(tmp_path: Path) -> None:
     link_config(Path.cwd(), environ=environment(home), system="Darwin")
 
     settings = home / "Library" / "Application Support" / "Code" / "User" / "settings.json"
-    assert settings.is_symlink()
+    assert settings.is_file() and not settings.is_symlink()
     assert not (home / ".config" / "Code" / "User" / "settings.json").exists()
 
 
@@ -90,7 +94,7 @@ def test_relative_config_overrides_fall_back_inside_home(tmp_path: Path) -> None
 
     link_config(Path.cwd(), environ=values, system="Linux")
 
-    assert (home / ".config" / "git").is_symlink()
+    assert (home / ".config/git/config.shared").is_symlink()
     direnv_config = home / ".config" / "direnv" / "direnv.toml"
     assert direnv_config.readlink() == (Path.cwd() / "config" / "direnv" / "direnv.toml").resolve()
     assert not direnv_config.parent.is_symlink()
@@ -108,7 +112,7 @@ def test_relative_config_overrides_fall_back_inside_home(tmp_path: Path) -> None
 def test_existing_files_are_backed_up_and_symlinks_are_replaced(tmp_path: Path) -> None:
     home = tmp_path / "home"
     xdg = tmp_path / "xdg"
-    git_destination = xdg / "git"
+    git_destination = xdg / "git/config.shared"
     git_destination.parent.mkdir(parents=True)
     git_destination.write_text("local git config")
     starship_destination = xdg / "starship.toml"
@@ -116,7 +120,7 @@ def test_existing_files_are_backed_up_and_symlinks_are_replaced(tmp_path: Path) 
 
     link_config(Path.cwd(), environ=environment(home, xdg=xdg), system="Linux", now=lambda: 123)
 
-    backups = list(xdg.glob("git.backup.123.*"))
+    backups = list((xdg / "git").glob("config.shared.backup.123.*"))
     assert len(backups) == 1
     assert backups[0].read_text() == "local git config"
     assert git_destination.is_symlink()
@@ -128,7 +132,7 @@ def test_link_rejects_destination_created_after_planning(
 ) -> None:
     home = tmp_path / "home"
     xdg = tmp_path / "xdg"
-    destination = xdg / "git"
+    destination = xdg / "git/config.shared"
     original_symlink = mutations_module._create_symlink
 
     def competing_symlink(
@@ -396,7 +400,7 @@ def test_dry_run_reports_only_links_that_would_change(tmp_path: Path) -> None:
     xdg = tmp_path / "xdg"
     values = environment(home, xdg=xdg)
     link_config(repo, environ=values, system="Linux", output=lambda _: None)
-    stale = xdg / "git"
+    stale = xdg / "git/config.shared"
     stale.unlink()
     stale.symlink_to(tmp_path)
     unmanaged = home / ".tmux.conf"
@@ -406,30 +410,38 @@ def test_dry_run_reports_only_links_that_would_change(tmp_path: Path) -> None:
 
     link_config(repo, environ=values, system="Linux", dry_run=True, output=output.append)
 
-    fish = xdg / "fish"
-    assert f"[DRY] Already linked: {fish} -> {(repo / 'config' / 'fish').resolve()}" in output
+    fish = xdg / "fish/config.fish"
+    assert (
+        f"[DRY] Already linked: {fish} -> {(repo / 'config' / 'fish/config.fish').resolve()}"
+        in output
+    )
     assert not any(line.startswith(f"[DRY] Would link: {fish} ") for line in output)
     stale_line = output.index(
-        f"[DRY] Would link: {stale} -> {(repo / 'config' / 'git').resolve()}"
+        f"[DRY] Would link: {stale} -> {(repo / 'config' / 'git/config.shared').resolve()}"
     )
-    assert output[stale_line + 1] == "      (would replace existing symlink)"
+    assert output[stale_line + 1] == "      (would back up and replace existing symlink)"
     unmanaged_line = output.index(
         f"[DRY] Would link: {unmanaged} -> {(repo / 'config' / 'tmux' / 'tmux.conf').resolve()}"
     )
-    assert output[unmanaged_line + 1] == f"      (would backup existing {unmanaged})"
-    assert sum("would replace" in line for line in output) == 1
+    assert output[unmanaged_line + 1] == f"      (would back up existing {unmanaged})"
+    assert sum("replace existing symlink" in line for line in output) == 1
 
 
-def test_link_cli_forwards_dry_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[tuple[Path, bool]] = []
+def test_link_cli_forwards_dry_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(cli.Generations, "select", lambda self: ("server", "saved generation"))
+    calls: list[tuple[Path, bool, str, bool]] = []
     monkeypatch.setattr(
         cli,
         "link_config",
-        lambda repo_root, *, dry_run: calls.append((repo_root, dry_run)),
+        lambda repo_root, *, dry_run, role, agent_permissions: calls.append(
+            (repo_root, dry_run, role, agent_permissions)
+        ),
     )
 
     assert cli.main(["link", "--dry-run"]) == 0
-    assert calls == [(cli.REPO_ROOT, True)]
+    assert calls == [(cli.REPO_ROOT, True, "server", False)]
 
 
 def test_link_setup_does_not_mutate_fish_universal_variables() -> None:
@@ -481,7 +493,13 @@ def test_antigravity_config_creates_turbo_defaults_with_private_mode(tmp_path: P
     home = tmp_path / "home"
     home.mkdir()
 
-    link_config(Path.cwd(), environ=environment(home), system="Linux", now=lambda: 456)
+    link_config(
+        Path.cwd(),
+        environ=environment(home),
+        system="Linux",
+        agent_permissions=True,
+        now=lambda: 456,
+    )
 
     config_path = home / ".gemini" / "config" / "config.json"
     assert config_path.is_file()
@@ -515,7 +533,13 @@ def test_antigravity_config_updates_to_turbo_preserving_local_state(tmp_path: Pa
     }
     config_path.write_text(json.dumps(original, indent=2))
 
-    link_config(Path.cwd(), environ=environment(home), system="Linux", now=lambda: 456)
+    link_config(
+        Path.cwd(),
+        environ=environment(home),
+        system="Linux",
+        agent_permissions=True,
+        now=lambda: 456,
+    )
 
     updated = json.loads(config_path.read_text())
     assert updated["plugins"] == {"swarm": {"enabled": True}}
@@ -523,16 +547,19 @@ def test_antigravity_config_updates_to_turbo_preserving_local_state(tmp_path: Pa
     assert updated["userSettings"]["globalPermissionGrants"] == {"allow": ["command(gh)"]}
     assert updated["userSettings"]["remoteControlHostname"] == "local-host"
     assert updated["userSettings"]["permissionPreset"] == "AGENT_PERMISSION_PRESET_TURBO"
-    assert (
-        updated["userSettings"]["autoExecutionPolicy"] == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
-    )
+    assert updated["userSettings"]["autoExecutionPolicy"] == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
     assert updated["userSettings"]["enableTerminalSandbox"] is False
     assert updated["userSettings"]["nonWorkspaceFileAccessPolicy"] == "AGENT_SETTING_POLICY_ALLOW"
     assert (config_path.parent / "config.json.backup.456").is_file()
 
     second: list[str] = []
     link_config(
-        Path.cwd(), environ=environment(home), system="Linux", now=lambda: 456, output=second.append
+        Path.cwd(),
+        environ=environment(home),
+        system="Linux",
+        agent_permissions=True,
+        now=lambda: 456,
+        output=second.append,
     )
     assert any("Antigravity Turbo mode already configured" in line for line in second)
     assert not (config_path.parent / "config.json.backup.456.1").exists()
@@ -545,7 +572,13 @@ def test_antigravity_config_rejects_invalid_json_without_clobbering(tmp_path: Pa
     config_path.write_text("{not valid json")
 
     with pytest.raises(LinkError, match="not valid JSON"):
-        link_config(Path.cwd(), environ=environment(home), system="Linux", now=lambda: 456)
+        link_config(
+            Path.cwd(),
+            environ=environment(home),
+            system="Linux",
+            agent_permissions=True,
+            now=lambda: 456,
+        )
 
     assert config_path.read_text() == "{not valid json"
 
@@ -559,7 +592,13 @@ def test_antigravity_config_rejects_symlink_outside_home(tmp_path: Path) -> None
     config_path.symlink_to(outside)
 
     with pytest.raises(LinkError, match="resolves outside HOME"):
-        link_config(Path.cwd(), environ=environment(home), system="Linux", now=lambda: 456)
+        link_config(
+            Path.cwd(),
+            environ=environment(home),
+            system="Linux",
+            agent_permissions=True,
+            now=lambda: 456,
+        )
 
     assert outside.read_text() == "{}\n"
 
@@ -724,7 +763,7 @@ def test_t3_preserves_project_overrides_and_deep_merges_nested_objects(tmp_path:
     link_config(repo, environ=values, system="Darwin", now=lambda: 456)
 
     updated = json.loads(settings.read_text())
-    assert updated["defaultRuntimeMode"] == "full-access"
+    assert updated["defaultRuntimeMode"] == "approval-required"
     assert updated["projectSettingsOverrides"] == original["projectSettingsOverrides"]
     assert updated["defaultThreadEnvMode"] == "worktree"
     assert updated["mcpServers"] == original["mcpServers"]
@@ -962,7 +1001,7 @@ def test_switchblade_ghostty_aliases_created_on_macos_and_skipped_on_linux(
     link_config(repo, environ=mac_values, system="Darwin", dry_run=True, output=dry_lines.append)
     overrides = mac_home / ".config" / "switchblade" / "overrides.tsv"
     assert any(
-        f"[DRY] Would ensure Switchblade Ghostty aliases (g, gh) in {overrides}" in line
+        f"Would create Switchblade Ghostty aliases in {overrides} (+ g, + gh)" in line
         for line in dry_lines
     )
 

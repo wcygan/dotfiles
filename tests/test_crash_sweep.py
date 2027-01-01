@@ -321,7 +321,7 @@ def _seed_linked_home(root: Path, values: Environment) -> None:
     in_directory.destination.symlink_to(in_directory.source)
     in_home.destination.symlink_to(in_home.source)
     unmanaged.destination.symlink_to(root / "elsewhere")
-    local.destination.mkdir()
+    local.destination.mkdir(parents=True, exist_ok=True)
     (local.destination / "user-file").write_text("user directory content\n")
     (home / ".tmux.conf.backup.1").write_text("earlier backup\n")
 
@@ -442,3 +442,44 @@ def test_recovery_restores_home_after_a_crash_before_every_nightly_schedule_step
     )
 
     assert {"journal write", "rename_no_replace", "create file"} <= set(steps)
+
+
+def test_crash_before_every_directory_migration_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise both sides of the transition from a link to a writable directory."""
+
+    def repository(root: Path) -> Path:
+        return root / "repo"
+
+    def git_only(repo: Path, *, config_home: Path, **_kwargs: object) -> tuple[Link, ...]:
+        return (Link(repo / "config/git/config.shared", config_home / "git/config.shared"),)
+
+    monkeypatch.setattr(links_module, "managed_links", git_only)
+
+    def seed(root: Path, values: Environment) -> None:
+        source = repository(root) / "config/git"
+        source.mkdir(parents=True)
+        (source / "config").write_bytes((REPO_ROOT / "config/git/config").read_bytes())
+        (source / "config.shared").write_text("[color]\n    ui = auto\n")
+        (source / "config.local").write_text("# private identity\n")
+        config = Path(values["HOME"]) / ".config"
+        config.mkdir(parents=True)
+        (config / "git").symlink_to(source)
+
+    def migrate(values: Environment, journal: OperationJournal) -> None:
+        link_config(
+            repository(Path(values["HOME"]).parent), environ=values, system=SYSTEM,
+            role="minimal", journal=journal, output=lambda _: None,
+        )
+
+    def migrated(values: Environment) -> None:
+        target = Path(values["HOME"]) / ".config/git"
+        assert not target.is_symlink()
+        assert (target / "config.shared").is_symlink()
+        assert (target / "config.local").read_text() == "# private identity\n"
+
+    steps = _sweep(tmp_path, monkeypatch, "link", seed, migrate, migrated, repository=repository)
+    assert {"journal write", "rename_no_replace", "create_symlink", "mkdir", "create file"} <= set(
+        steps
+    )

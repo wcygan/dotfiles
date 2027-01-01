@@ -121,7 +121,7 @@ def main():
             "shell": ["make", "test-syntax", "test-shell"],
             "config": ["./bootstrap.sh", "--run", "python3", "scripts/config_checks.py"],
             "evaluation": ["make", "test-eval"],
-            "docs": ["make", "docs-build"],
+            "docs": ["make", "docs-audit", "docs-build"],
             "native": ["make", "test-macos"]
             if platform.system() == "Darwin"
             else ["make", "test-linux", "DOCKER_CASE=ubuntu"],

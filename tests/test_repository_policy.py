@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -306,6 +308,46 @@ def test_ci_uses_canonical_commands_reports_and_strict_summary() -> None:
     assert ci.count("git diff --exit-code") == len(jobs) - 1
     # CI enters the dev environment only through make and bootstrap.sh.
     assert "nix develop" not in ci
+
+
+def test_docs_audit_runs_even_when_quality_and_docs_build_are_skipped() -> None:
+    ci = REPO_ROOT.joinpath(".github/workflows/ci.yml").read_text()
+    quality = ci.split("  quality:\n", 1)[1].split("\n  bootstrap:\n", 1)[0]
+    steps = quality.split("\n      - ")
+    setup = next(step for step in steps if "uses: actions/setup-node@" in step)
+    audit = next(step for step in steps if "run: make docs-audit" in step)
+    build = next(step for step in steps if "run: make docs-build" in step)
+
+    assert steps.index(setup) < steps.index(audit) < steps.index(build)
+    assert "if:" not in setup
+    assert re.findall(r"if: (.+)", audit) == ["inputs.shadow_head == ''"]
+    assert "continue-on-error" not in audit
+    assert "if: steps.inputs.outputs.docs == 'true'" in build
+
+
+def test_docs_audit_checks_the_lockfile_online_and_propagates_failure(tmp_path, monkeypatch):
+    npm = tmp_path / "npm"
+    npm.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > arguments\nexit 1\n')
+    npm.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    # A file with the same name must never suppress an advisory check.
+    (tmp_path / "docs-audit").touch()
+    result = subprocess.run(
+        ["make", "-f", REPO_ROOT / "Makefile", "docs-audit"], cwd=tmp_path, check=False
+    )
+
+    assert result.returncode != 0
+    args = (tmp_path / "arguments").read_text().splitlines()
+    assert args[:3] == ["--prefix", "docs", "audit"]
+    assert set(args[3:]) == {
+        "--offline=false",
+        "--package-lock-only",
+        "--ignore-scripts",
+        "--audit-level=low",
+        "--include=dev",
+        "--include=optional",
+        "--include=peer",
+    }
 
 
 def test_docs_build_on_pull_requests_and_deploy_only_from_main_push() -> None:

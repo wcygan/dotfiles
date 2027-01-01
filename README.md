@@ -655,9 +655,15 @@ repository Actions variable `CI_FORCE_FULL=true` to force it on pushes and
 pull requests too. Reinstall checks the pinned Rust toolchain locally and
 runs the Rust installer again if the component inventory or a required tool is missing.
 
+Every pull request and push to `main` or `master` runs `make docs-audit` against
+current npm advisories, even when CI reuses other checks. The audit reads the
+docs lockfile without installing packages and overrides npm's offline mode.
+It fails if npm reports a vulnerability of low severity or higher, or if the
+registry query fails. Historical CI replays skip the audit.
+
 Pytest JUnit reports are retained on both success and failure. Documentation
-changes build on pull requests, but Pages deployment is restricted to a push to
-`main`. Native macOS 15 arm64 acceptance runs weekly or manually in an isolated
+changes build on pull requests, and only pushes to `main` deploy to Pages.
+Native macOS 15 arm64 acceptance runs weekly or manually in an isolated
 temporary home. Routine pull requests use Linux runners.
 
 The Python package lives in `src/dotfiles_setup/`: `cli.py` owns command
@@ -706,6 +712,7 @@ make test-docker   # Python Ubuntu/Fedora driver
 make test          # alias for make test-pre
 
 # Documentation
+make docs-audit    # check the lockfile against the npm registry
 make docs-build    # clean install and production build
 make docs
 ```
